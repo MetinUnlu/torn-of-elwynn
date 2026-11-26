@@ -835,6 +835,7 @@ pub(super) fn apply_hits(
                 pos,
                 xp: en.xp,
                 boss: en.boss,
+                champion: en.champion > 0,
             });
             run.kills += 1;
             if en.boss {

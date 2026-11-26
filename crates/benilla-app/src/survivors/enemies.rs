@@ -37,6 +37,8 @@ pub(super) struct Enemy {
     pub weaken_t: f32,
     pub dots: Vec<Dot>,
     pub dead: bool,
+    /// Local mod: champion affix (0 none), see [`CHAMPION_AFFIXES`].
+    pub champion: u8,
     /// The camp this enemy guards; a camp wakes together.
     pub camp: u32,
     /// Where it stands guard, and walks back to when the hero gets away.
@@ -140,6 +142,8 @@ pub(super) struct Loot {
     pub pos: Vec3,
     pub xp: u32,
     pub boss: bool,
+    /// Local mod: a champion's kill, worth better loot.
+    pub champion: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -179,6 +183,21 @@ fn radius_for(def: &EnemyDef) -> f32 {
     (if def.big { 1.3 } else { 0.6 }) * def.scale
 }
 
+/// Local mod: champion pack affixes, PoE's magic monsters. `(name, hp, damage, speed, size)`.
+pub(super) const CHAMPION_AFFIXES: [(&str, f32, f32, f32, f32); 5] = [
+    ("Swift", 1.2, 1.0, 1.5, 1.1),
+    ("Brutal", 1.3, 1.7, 1.0, 1.15),
+    ("Armored", 2.2, 1.0, 0.95, 1.15),
+    ("Giant", 1.7, 1.3, 0.85, 1.4),
+    ("Frenzied", 1.3, 1.3, 1.25, 1.1),
+];
+
+pub(super) fn champion_name(champion: u8) -> Option<&'static str> {
+    CHAMPION_AFFIXES
+        .get(usize::from(champion).checked_sub(1)?)
+        .map(|a| a.0)
+}
+
 fn spawn_enemy(
     commands: &mut Commands,
     run: &mut Run,
@@ -188,6 +207,26 @@ fn spawn_enemy(
     boss: bool,
     camp: u32,
 ) {
+    spawn_enemy_ex(commands, run, def, pos, face, boss, camp, 0);
+}
+
+/// [`spawn_enemy`] with a champion affix (`0` for none): tougher, bigger, worth double.
+#[allow(clippy::too_many_arguments)]
+fn spawn_enemy_ex(
+    commands: &mut Commands,
+    run: &mut Run,
+    def: &'static EnemyDef,
+    pos: Vec3,
+    face: Vec3,
+    boss: bool,
+    camp: u32,
+    champion: u8,
+) {
+    let (_, c_hp, c_dmg, c_speed, c_size) = usize::from(champion)
+        .checked_sub(1)
+        .and_then(|i| CHAMPION_AFFIXES.get(i))
+        .copied()
+        .unwrap_or(("", 1.0, 1.0, 1.0, 1.0));
     let scale = data::hp_scale(run.elapsed);
     let lv_mult = run_stat_mult(run);
     let level = effective_level_for_run(def.level, run);
@@ -197,7 +236,7 @@ fn spawn_enemy(
         &UnitSpec {
             serial,
             display: def.display,
-            scale: def.scale,
+            scale: def.scale * c_size,
             level,
             faction: units::FACTION_MONSTER,
             bytes0: 1 << 8,
@@ -207,16 +246,16 @@ fn spawn_enemy(
         pos,
         yaw_toward(face - pos),
     );
-    let hp = def.hp * scale * lv_mult;
+    let hp = def.hp * scale * lv_mult * c_hp;
     commands.entity(e).insert((
         Enemy {
             def,
             hp,
             max_hp: hp,
-            speed: def.speed,
-            damage: def.damage * data::damage_scale(run.elapsed) * lv_mult,
-            radius: radius_for(def),
-            xp: def.xp,
+            speed: def.speed * c_speed,
+            damage: def.damage * data::damage_scale(run.elapsed) * lv_mult * c_dmg,
+            radius: radius_for(def) * c_size,
+            xp: if champion > 0 { def.xp * 2 } else { def.xp },
             boss,
             attack_cd: 0.5,
             slow: 1.0,
@@ -228,6 +267,7 @@ fn spawn_enemy(
             weaken_t: 0.0,
             dots: Vec::new(),
             dead: false,
+            champion,
             camp,
             home: pos,
             aggro: false,
@@ -536,6 +576,12 @@ pub(super) fn spawn_enemies(
             ));
         let id = sp.next_camp;
         sp.next_camp += 1;
+        // Local mod: elites always, other packs one time in five, roll a champion affix.
+        let champion = if pack.elite || rng.f32() < 0.2 {
+            1 + rng.index(CHAMPION_AFFIXES.len()) as u8
+        } else {
+            0
+        };
         for m in 0..pack.count {
             let def = &roster.enemies[pool[rng.index(pool.len())]];
             let mut at = center_p;
@@ -552,7 +598,7 @@ pub(super) fn spawn_enemies(
                 }
             }
             let leader = pack.elite && m == 0;
-            spawn_enemy(&mut commands, &mut run, def, at, at + out, leader, id);
+            spawn_enemy_ex(&mut commands, &mut run, def, at, at + out, leader, id, champion);
         }
         pack.spawned = true;
         pack.camp_id = Some(id);
@@ -715,6 +761,11 @@ pub(super) fn move_enemies(
 
         let was = e.aggro;
         e.aggro = waking.contains(&e.camp) && dist <= LEASH_RADIUS;
+        if e.aggro && !was && !e.boss && run.banner.is_none() {
+            if let Some(name) = champion_name(e.champion) {
+                run.banner = Some((format!("{name} champions! Double XP, better loot."), 2.5));
+            }
+        }
         if e.aggro && !was && e.boss {
             run.banner = Some((format!("{} attacks!", e.def.name), 3.0));
         }

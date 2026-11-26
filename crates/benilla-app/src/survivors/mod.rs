@@ -21,6 +21,7 @@ mod layout;
 mod menu;
 mod minimap;
 mod mobility;
+mod save;
 mod sheet;
 mod town;
 mod town_scene;
@@ -174,6 +175,9 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(OnEnter(Phase::GemVendor), pause)
             .add_systems(OnEnter(Phase::Stash), pause)
             .add_systems(OnEnter(Phase::Forge), pause)
+            // Local mod: the character is saved per class and continues next session.
+            .init_resource::<save::SaveState>()
+            .add_systems(Update, save::autosave.after(hud::keys))
             .init_resource::<forge::ForgeState>()
             .add_systems(Startup, forge::setup_forge)
             .add_systems(

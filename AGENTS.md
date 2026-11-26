@@ -4,6 +4,8 @@
 game by Aethus, running on the benilla engine. The goal is a Path of Exile / Diablo-style game in the
 WoW setting, played locally by the owner and their brother (no multiplayer yet).
 
+> **Active Parallel Work (`AI_COORDINATION.md`)**: Antigravity is concurrently working alongside Claude on a natural Northshire Sanctuary town overhaul (`town_scene.rs` + minimal hook in `town.rs` / `mod.rs`), leaving gameplay/items/forge/hud/enemies untouched. See [`AI_COORDINATION.md`](AI_COORDINATION.md) for owned files and Cargo lock etiquette.
+
 > **Game Design & Roadmap**: See [`VISION.md`](VISION.md) for the full ARPG design bible (separate Northshire town hub, 60–80 pack highways, STR/AGI/INT + temporary item scaling, 180-node skill tree, 3D paperdoll inventory, PoE support gems, and roadmap).
 
 ## Ground rules
@@ -77,7 +79,10 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
   opens the character screen once and saves `character.png`. `shot-NNN.png` every 6 s.
 - A game window pops up on the owner's screen during a run. Ask before running if they may be in a
   meeting.
-- `BENILLA_HOME=<dir>` points the build at another settings folder.
+- `BENILLA_HOME=<dir>` points the build at another settings folder. **Always use one for auto-mode
+  tests** (copy `benilla-config/` into a scratch folder, delete its `survivors-save-*.txt`, write
+  `6 1 0 5` into its `survivors-pick.txt`): the game now autosaves per class, and an auto run
+  without `BENILLA_HOME` would overwrite the owner's real character save.
 
 ### Data facts (trimmed Data folder)
 
@@ -91,6 +96,12 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
   259 TreasureChest01 (skill drop), 51 TitanChest, crates 31/113/275, barrels 32/288, 248 ArathiRock01,
   299 ElwynnRock1, 251 haystack01, 280-284 ElwynnBush*, 134 RockWallRubble, 291 ElwynnMineCart.
 - 2151 `Interface\Icons\INV_*` icons are present (used for items).
+- **Reading a zone's map**: `cargo run -q --profile play -p benilla-formats --example minimap_stitch --
+  Azeroth <x0> <x1> <y0> <y1> out.png [points.txt]` stitches the client's minimap tiles (256 px per
+  ADT tile) and can draw WoW-coordinate points on top (`wowX wowY r g b [size]` per line). Use it to
+  trace roads, avoid lakes and rivers, and check a layout. Pixel to WoW for a picture starting at
+  tile `(x0, y0)`: `wowY = (32 - x0 - px/256) * 533.333`, `wowX = (32 - y0 - py/256) * 533.333`.
+  Never commit or share the pictures (Blizzard art).
 
 ## What the mod changed so far (branch `mod/big-hero-test`)
 
@@ -161,6 +172,31 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     opens the **Exit Portal** to Tier N+1. Press **`T`** (or click **Recall Town**) anytime on the road
     to warp back to Town at full HP; dying offers **Respawn in Town** keeping gear, gold, and stash.
 
+19. **Roads on real roads** (`mod-layouts/*.txt`): traced on the stitched minimap. Elwynn: Goldshire
+    east along the real dirt road (no more Crystal Lake crossing) to the Redridge border. New
+    **Westfall** (town at Sentinel Hill, road south and west to Moonbrook) and **Duskwood** (town at
+    Darkshire, road west to Raven Hill), embedded in the exe via `include_str!` (a file on disk still
+    overrides). Spawns reject water (`water_surface_at`) and search nearby for dry open ground.
+20. **Richer loot** (`items.rs`): 10 special affixes with real combat effects (life leech, life on
+    kill, thorns, dodge (a banked meter, no luck streaks), fortify, magic find, gold find, +N to all
+    skill levels, +N projectiles, boss damage); Rare gear may roll one, Epic always, slot-gated for
+    +skills / +projectiles. 10 named **uniques** (Thunderfury, Sulfuras, Band of Accuria...) at 1.2%
+    of gear drops (15% for bosses), boosted by magic find. Effects live in `abilities.rs`
+    (`cast_abilities`, `apply_hits`), `hero::hurt_hero` and `enemies.rs` (thorns, gold find).
+21. **Build variety** (`gems.rs`, `items.rs`): 8 more trade-off support gems (Greater Multiple
+    Projectiles, Concentrated Effect, Spell Echo, Brutality, Elemental Focus, Fork, Inspiration, Swift
+    Affliction); gems drop from monsters (2%); a quarter of skill drops come from other classes.
+22. **Forge and trainer** (`forge.rs`, `town.rs`): Smith Argus (`Phase::Forge`) rerolls, upgrades
+    rarity (to Epic) or imbues a special into bag gear for gold (`items::Craft`, `items::craft`,
+    `items::roll_mods`); Brother Sammuel refunds the whole passive tree for `20 x level` gold.
+23. **Champion packs** (`enemies.rs`): elites and one pack in five roll an affix (Swift, Brutal,
+    Armored, Giant, Frenzied: `CHAMPION_AFFIXES`), are bigger, give double XP and drop gear 4x as
+    often with +50% magic find; a banner names them when they wake.
+24. **Save / load** (`save.rs`): one plain-text save per class in the settings folder
+    (`survivors-save-<class>.txt`), written every 15 s while playing and read when that class starts:
+    level, XP, gold, tree, points, tier, gear, skills, sockets, bag and stash. Delete the file to start
+    that class fresh.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.
@@ -170,12 +206,11 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 
 ## Next steps
 
-1. **Playtest / auto-mode screenshot check** of Elwynn collision, camera pull-in, Goldshire gate,
-   and custom props (remember to ask the owner before popping up the window). Tune Elwynn prop
-   positions in `mod-layouts/elwynn_forest.txt` if needed, and add layout files for Westfall,
-   Duskwood, etc.
-2. **Balancing & polish**: tweak skill-drop rate, tune early enemy threat, hide unloadable zones in
-   the menu, and consider replacing the 15-minute victory timer with zone goals.
+1. **Playtest** the new loot, forge, champion packs and saves by hand (the auto player never clicks).
+2. **More zones**: Gurubashi Arena, Fire Plume Ridge and Gates of Ahn'Qiraj still use the 120-yard
+   placeholder road; trace them with `minimap_stitch` like Westfall and Duskwood.
+3. **Balance**: early monsters are too weak for a ranged hero; tune the champion share and affix
+   numbers; consider a "new character" button in the menu (today: delete the save file).
 
 ---
 

@@ -1249,7 +1249,7 @@ pub(super) fn roll_unique(rng: &mut Rng, item_level: u32) -> Item {
 }
 
 /// Local mod: the unique share of gear drops, before magic find.
-const UNIQUE_CHANCE: f32 = 0.02;
+const UNIQUE_CHANCE: f32 = 0.012;
 const UNIQUE_CHANCE_BOSS: f32 = 0.15;
 
 /// An item lying on the ground, waiting to be walked over.
@@ -1276,7 +1276,10 @@ pub(super) fn drop_items(
     let ilvl = (run.level as i32 + run.monster_level_offset).max(1) as u32;
     let mf = run.stats().magic_find;
     for d in drops.read() {
-        if d.boss || rng.f32() < GEAR_CHANCE * (1.0 + mf * 0.5) {
+        // Local mod: champions drop gear four times as often, and better.
+        let mf = if d.champion { mf + 0.5 } else { mf };
+        let gear_chance = GEAR_CHANCE * (1.0 + mf * 0.5) * if d.champion { 4.0 } else { 1.0 };
+        if d.boss || rng.f32() < gear_chance {
             let unique = if d.boss { UNIQUE_CHANCE_BOSS } else { UNIQUE_CHANCE } * (1.0 + mf);
             let item = if rng.f32() < unique {
                 roll_unique(&mut rng, ilvl)

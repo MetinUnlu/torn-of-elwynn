@@ -195,6 +195,14 @@ pub(super) const CHAMPION_AFFIXES: [(&str, f32, f32, f32, f32); 5] = [
     ("Frenzied", 1.3, 1.3, 1.25, 1.1),
 ];
 
+/// Local mod: monster catch-up per hero level, and a flat damage bump (balance knobs).
+const HP_PER_HERO_LEVEL: f32 = 0.25;
+const DMG_PER_HERO_LEVEL: f32 = 0.06;
+/// The data's damage and health were tuned for the old horde (hundreds of weak monsters at once);
+/// packs of three to five need each monster to count for more.
+const DAMAGE_BUMP: f32 = 3.0;
+const HP_BUMP: f32 = 4.0;
+
 pub(super) fn champion_name(champion: u8) -> Option<&'static str> {
     CHAMPION_AFFIXES
         .get(usize::from(champion).checked_sub(1)?)
@@ -250,14 +258,18 @@ fn spawn_enemy_ex(
         pos,
         yaw_toward(face - pos),
     );
-    let hp = def.hp * scale * lv_mult * c_hp;
+    // Local mod: monsters keep pace with the hero (+10% health, +6% damage per hero level) and hit
+    // a little harder overall, so a geared hero still has to respect a pack.
+    let catch_hp = 1.0 + HP_PER_HERO_LEVEL * run.level.saturating_sub(1) as f32;
+    let catch_dmg = (1.0 + DMG_PER_HERO_LEVEL * run.level.saturating_sub(1) as f32) * DAMAGE_BUMP;
+    let hp = def.hp * scale * lv_mult * c_hp * catch_hp * HP_BUMP;
     commands.entity(e).insert((
         Enemy {
             def,
             hp,
             max_hp: hp,
             speed: def.speed * c_speed,
-            damage: def.damage * data::damage_scale(run.elapsed) * lv_mult * c_dmg,
+            damage: def.damage * data::damage_scale(run.elapsed) * lv_mult * c_dmg * catch_dmg,
             radius: radius_for(def) * c_size,
             xp: if champion > 0 { def.xp * 2 } else { def.xp },
             boss,

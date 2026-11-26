@@ -212,6 +212,12 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 28. **Item comparison** (`hud.rs` bag tooltip): under "Worn now", one green/red line per stat that the
     bag item would raise or lower against the worn piece in that slot.
 
+29. **Balance knobs** (`enemies.rs`, top of `spawn_enemy_ex`): `HP_BUMP` (4.0) and `DAMAGE_BUMP` (3.0)
+    lift the old horde-tuned monster numbers for packs of 3-5; `HP_PER_HERO_LEVEL` (0.25) and
+    `DMG_PER_HERO_LEVEL` (0.06) make monsters keep pace with the hero. Auto test after: a Mage clears
+    ~40% slower than before; a Warrior's Whirlwind still one- or two-shots Elwynn packs and is never
+    seriously hurt. Hero power (STR/AGI/INT, flat damage, amps) is the bigger lever; tune by playing.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.
@@ -220,7 +226,8 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 - Some humanoid enemies (Defias) look naked: the engine already composites NPC armour
   (`entities/attach/mod.rs` passes `worn.bodyslots` into `skin_key` for units too), but the armour
   texture components themselves are missing from the trimmed data, so nothing can be painted.
-- Early game is easy for a ranged Mage (the test hero was never hit).
+- Early game is still easy: heroes out-damage monsters by a wide margin (see item 29's knobs); the
+  F1 admin panel's monster level +/- is the quick in-game dial.
 - The auto-player walks the road pack by pack, gives up on a pack after 6 s without a kill and
   wiggles free. Stranglethorn's road was retraced at 2x zoom (the first trace ran 10-60 yd east of
   the real road) and ferns and fallen roots within 16 yd of it are hidden (`hide ... fern|root`), which

@@ -2332,7 +2332,9 @@ fn item_tip(
                 .header()
                 .right(format!("{} • iLvl {}", slot.label(), it.item_level), Color::WHITE)];
             for &(stat, v) in &it.mods {
-                l.push(TipLine::new(super::items::mod_text(stat, v), Color::srgb(0.12, 1.0, 0.0)));
+                // Local mod: a unique's price (negative) in red.
+                let c = if v < 0.0 { Color::srgb(1.0, 0.35, 0.35) } else { Color::srgb(0.12, 1.0, 0.0) };
+                l.push(TipLine::new(super::items::mod_text(stat, v), c));
             }
             l
         }

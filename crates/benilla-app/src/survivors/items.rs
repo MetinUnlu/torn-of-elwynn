@@ -1278,7 +1278,8 @@ pub(super) fn drop_items(
     mut run: ResMut<Run>,
 ) {
     let ilvl = (run.level as i32 + run.monster_level_offset).max(1) as u32;
-    let mf = run.stats().magic_find;
+    // Local mod: a tier's map modifiers add magic find on top of the hero's.
+    let mf = run.stats().magic_find + super::enemies::tier_effect(run.tier).4;
     for d in drops.read() {
         // Local mod: champions drop gear four times as often, and better.
         let mf = if d.champion { mf + 0.5 } else { mf };

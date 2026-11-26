@@ -204,6 +204,43 @@ pub(super) const CHAMPION_AFFIXES: [(&str, f32, f32, f32, f32); 5] = [
     ("Frenzied", 1.3, 1.3, 1.25, 1.1),
 ];
 
+/// Local mod: PoE-style map modifiers for road tiers 2 and up: `(name, monster hp, damage, speed,
+/// extra pack members, magic find)`. Each one makes the road harder and its loot better.
+pub(super) const TIER_MODS: [(&str, f32, f32, f32, usize, f32); 6] = [
+    ("Swift", 1.0, 1.0, 1.3, 0, 0.15),
+    ("Brutal", 1.0, 1.4, 1.0, 0, 0.20),
+    ("Hardy", 1.5, 1.0, 1.0, 0, 0.20),
+    ("Swarming", 1.0, 1.0, 1.0, 2, 0.25),
+    ("Rich", 1.15, 1.15, 1.0, 0, 0.45),
+    ("Savage", 1.25, 1.25, 1.1, 1, 0.35),
+];
+
+/// Local mod: the modifiers of a road tier: none on tier 1, one from tier 2, another every three
+/// tiers after, picked from the tier number so a tier always reads the same.
+pub(super) fn tier_mods(tier: u32) -> Vec<usize> {
+    let n = if tier <= 1 { 0 } else { (1 + (tier as usize - 2) / 3).min(3) };
+    let mut out = Vec::with_capacity(n);
+    let mut seed = u64::from(tier).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    while out.len() < n {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        let k = (seed % TIER_MODS.len() as u64) as usize;
+        if !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    out
+}
+
+/// Local mod: the product of a tier's modifiers, `(hp, damage, speed, extra members, magic find)`.
+pub(super) fn tier_effect(tier: u32) -> (f32, f32, f32, usize, f32) {
+    tier_mods(tier)
+        .into_iter()
+        .map(|k| TIER_MODS[k])
+        .fold((1.0, 1.0, 1.0, 0, 0.0), |a, m| (a.0 * m.1, a.1 * m.2, a.2 * m.3, a.3 + m.4, a.4 + m.5))
+}
+
 /// Local mod: monster catch-up per hero level, and a flat damage bump (balance knobs).
 const HP_PER_HERO_LEVEL: f32 = 0.25;
 const DMG_PER_HERO_LEVEL: f32 = 0.06;
@@ -271,14 +308,15 @@ fn spawn_enemy_ex(
     // a little harder overall, so a geared hero still has to respect a pack.
     let catch_hp = 1.0 + HP_PER_HERO_LEVEL * run.level.saturating_sub(1) as f32;
     let catch_dmg = (1.0 + DMG_PER_HERO_LEVEL * run.level.saturating_sub(1) as f32) * DAMAGE_BUMP;
-    let hp = def.hp * scale * lv_mult * c_hp * catch_hp * HP_BUMP;
+    let (t_hp, t_dmg, t_speed, _, _) = tier_effect(run.tier);
+    let hp = def.hp * scale * lv_mult * c_hp * catch_hp * HP_BUMP * t_hp;
     commands.entity(e).insert((
         Enemy {
             def,
             hp,
             max_hp: hp,
-            speed: def.speed * c_speed,
-            damage: def.damage * data::damage_scale(run.elapsed) * lv_mult * c_dmg * catch_dmg,
+            speed: def.speed * c_speed * t_speed,
+            damage: def.damage * data::damage_scale(run.elapsed) * lv_mult * c_dmg * catch_dmg * t_dmg,
             radius: radius_for(def) * c_size,
             xp: if champion > 0 { def.xp * 2 } else { def.xp },
             boss,
@@ -556,7 +594,7 @@ pub(super) fn spawn_enemies(
             let perp = Vec3::new(-dir.z, 0.0, dir.x);
             let lateral = rng.range(-4.5, 4.5);
             let elite = (i + 1) % 15 == 0;
-            let count = if elite { 5 } else { 3 + rng.index(3) };
+            let count = if elite { 5 } else { 3 + rng.index(3) } + tier_effect(run.tier).3;
             spawner.packs.push(RoadPack {
                 pos: base + perp * lateral,
                 count,
@@ -1211,5 +1249,22 @@ mod tests {
             steer != 0.0 && steer_t > 0.0,
             "head-on hit must trigger obstacle steering, got steer={steer} t={steer_t}"
         );
+    }
+}
+
+#[cfg(test)]
+mod tier_mod_tests {
+    use super::*;
+
+    #[test]
+    fn tiers_gain_modifiers_and_stay_stable() {
+        assert!(tier_mods(1).is_empty(), "tier 1 is plain");
+        assert_eq!(tier_mods(2).len(), 1);
+        assert_eq!(tier_mods(5).len(), 2);
+        assert_eq!(tier_mods(30).len(), 3, "capped at three");
+        assert_eq!(tier_mods(7), tier_mods(7), "a tier always rolls the same");
+        let (hp, dmg, speed, extra, mf) = tier_effect(8);
+        assert!(hp >= 1.0 && dmg >= 1.0 && speed >= 1.0 && mf > 0.0);
+        let _ = extra;
     }
 }

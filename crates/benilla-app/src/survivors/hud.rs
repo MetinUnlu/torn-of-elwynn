@@ -1468,8 +1468,18 @@ pub(super) fn refresh_hud(
                     format!("Boss: {dist} yd {dir}")
                 },
             );
+            // Local mod: the tier's map modifiers, if any.
+            let mods: Vec<&str> = super::enemies::tier_mods(tier)
+                .into_iter()
+                .map(|k| super::enemies::TIER_MODS[k].0)
+                .collect();
+            let mods = if mods.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", mods.join(", "))
+            };
             format!(
-                "{} T{tier}  |  Packs: {cleared}/{total}  |  {boss_str}",
+                "{} T{tier}{mods}  |  Packs: {cleared}/{total}  |  {boss_str}",
                 selection.stage_def().name
             )
         }

@@ -241,6 +241,12 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 34. **Death costs gold** (`hud.rs`, RespawnTown): respawning in town drops 10% of the gold carried;
     gear, stash and orbs are kept (Diablo softcore).
 
+35. **Map modifiers per tier** (`enemies::TIER_MODS`, `tier_mods`, `tier_effect`): tier 1 is plain;
+    tier 2 rolls one modifier and one more every three tiers (max 3), picked from the tier number:
+    Swift, Brutal, Hardy, Swarming (+2 per pack), Rich, Savage. Each raises monster health, damage,
+    speed or pack size and adds magic find to drops; the road HUD shows them after the tier
+    ("Elwynn Forest T5 (Brutal, Swarming)"). Unit-tested; not yet seen in game (needs tier 2+).
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.

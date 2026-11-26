@@ -986,3 +986,36 @@ mod tests {
         assert!(run.has_node(idx));
     }
 }
+
+/// Local mod: keystones change how a build plays: a bonus and a price on top of the node's own
+/// stat, PoE-style. Negative values are the price.
+pub(super) fn keystone_extras(name: &str) -> &'static [(Stat, f32)] {
+    match name {
+        "Titan's Grip" => &[(Stat::Area, 0.20), (Stat::Speed, -0.10)],
+        "Juggernaut Unbroken" => &[(Stat::Fortify, 0.12), (Stat::Haste, -0.10)],
+        "Merciless Rampage" => &[(Stat::LifeLeech, 0.02), (Stat::MaxHp, -0.12)],
+        "Tempest of Blades" => &[(Stat::Projectiles, 1.0), (Stat::Might, -0.10)],
+        "Apex Assassin" => &[(Stat::Crit, 0.08), (Stat::MaxHp, -0.18)],
+        "Windforce" => &[(Stat::Speed, 0.12), (Stat::Dodge, 0.10), (Stat::Armor, -10.0)],
+        "Arcane Supremacy" => &[(Stat::SkillLevels, 1.0), (Stat::MaxHp, -0.12)],
+        "Grand Magus" => &[(Stat::Area, 0.25), (Stat::Haste, -0.08)],
+        "Prismatic Overlord" => &[(Stat::BossDamage, 0.30), (Stat::MaxHp, -0.08)],
+        _ => &[],
+    }
+}
+
+#[cfg(test)]
+mod keystone_tests {
+    use super::*;
+
+    #[test]
+    fn every_keystone_has_a_bonus_and_a_price() {
+        let keystones: Vec<_> = NODES.iter().filter(|n| n.keystone).collect();
+        assert!(!keystones.is_empty());
+        for k in keystones {
+            let extras = keystone_extras(k.name);
+            assert!(extras.iter().any(|&(_, v)| v > 0.0), "{} has no bonus", k.name);
+            assert!(extras.iter().any(|&(_, v)| v < 0.0), "{} has no price", k.name);
+        }
+    }
+}

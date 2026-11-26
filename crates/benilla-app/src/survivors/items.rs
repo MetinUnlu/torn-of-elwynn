@@ -626,7 +626,8 @@ pub(super) fn mod_text(stat: Stat, v: f32) -> String {
             format!("{v:.1}")
         }
     };
-    match stat {
+    // Local mod: a negative value (a keystone's price) reads "-12% Health", not "+-12%".
+    let text = match stat {
         Stat::Might => format!("+{} Power", pct(v)),
         Stat::MaxHp => format!("+{} Health", pct(v)),
         Stat::Speed => format!("+{} Movement speed", pct(v)),
@@ -661,7 +662,8 @@ pub(super) fn mod_text(stat: Stat, v: f32) -> String {
         Stat::SkillLevels => format!("+{} to all Skill levels", flat(v)),
         Stat::Projectiles => format!("+{} Projectiles", flat(v)),
         Stat::BossDamage => format!("+{} Damage to bosses and elites", pct(v)),
-    }
+    };
+    text.replace("+-", "-")
 }
 
 /// Base roll range before temporary level/rarity scaling.

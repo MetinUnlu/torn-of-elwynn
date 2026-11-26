@@ -2388,8 +2388,15 @@ fn node_tip(i: usize, run: &Run) -> Vec<TipLine> {
             .header()
             .right(tier, TIP_GREY),
         TipLine::new(super::items::mod_text(node.stat, node.value), GOLD),
-        TipLine::new(state.0, state.1),
     ]
+    .into_iter()
+    // Local mod: a keystone's bonus (gold) and price (red).
+    .chain(super::tree::keystone_extras(node.name).iter().map(|&(st, v)| {
+        let color = if v < 0.0 { Color::srgb(1.0, 0.35, 0.35) } else { GOLD };
+        TipLine::new(super::items::mod_text(st, v), color)
+    }))
+    .chain(std::iter::once(TipLine::new(state.0, state.1)))
+    .collect()
 }
 
 fn passive_tip(p: &PassiveDef, level: u8, stats: &Stats) -> Vec<TipLine> {

@@ -228,6 +228,11 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 31. **Three support sockets per skill** (`items::SUPPORT_SOCKETS`): inventory, casting
     (`gems::supports_apply` takes a slice), saves and the sheet's socket row all follow the constant.
 
+32. **Keystones with trade-offs** (`tree::keystone_extras`): each of the nine keystones adds a bonus and
+    a price on top of its own stat (Apex Assassin: +8% crit, -18% health; Windforce: speed and dodge,
+    -10 armour; Arcane Supremacy: +1 to all skills, -12% health...). Tooltips show the price in red;
+    `items::mod_text` prints negatives as "-12% Health". A test keeps every keystone covered.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.

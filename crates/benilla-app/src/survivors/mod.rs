@@ -578,6 +578,11 @@ impl Run {
         for (i, node) in tree::NODES.iter().enumerate().skip(1) {
             if self.has_node(i) {
                 items::apply(&mut s, node.stat, node.value);
+                if node.keystone {
+                    for &(stat, v) in tree::keystone_extras(node.name) {
+                        items::apply(&mut s, stat, v);
+                    }
+                }
             }
         }
         // Derive ARPG primary attribute bonuses above baseline 0.

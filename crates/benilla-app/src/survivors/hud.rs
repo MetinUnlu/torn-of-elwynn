@@ -14,7 +14,7 @@ use bevy::window::PrimaryWindow;
 use super::data::{self, AbilityDef, Effect, Kind, PassiveDef, Stat};
 use super::hero::{self, Hero};
 use super::minimap::{self, MiniMap};
-use super::{Owned, Phase, Rng, Run, Selection, Stats};
+use super::{AreaMode, Owned, Phase, Rng, Run, Selection, Stats};
 
 const GOLD: Color = Color::srgb(1.0, 0.82, 0.0);
 /// The mobility button's edge, an action button's 36 units.
@@ -71,6 +71,14 @@ pub(super) struct OfferRow;
 /// The line under LEVEL UP: which level this is.
 #[derive(Component)]
 pub(super) struct LevelUpSub;
+/// Local mod: bottom-center `[E]` prompt button when near a Portal / Merchant / Stash.
+#[derive(Component)]
+pub(super) struct InteractPrompt;
+#[derive(Component)]
+pub(super) struct InteractPromptText;
+/// Local mod: bottom-right `[T]` Recall to Town button while out on the road.
+#[derive(Component)]
+pub(super) struct TownBtn;
 
 /// A radial cooldown sweep over one ability icon: `sweep` is the remaining fraction
 /// (1.0 = just cast, 0.0 = ready), drawn by `ui_sweep.wgsl`.
@@ -156,6 +164,12 @@ pub(super) enum TipFor {
     Skill(usize),
     Bag(usize),
     Node(usize),
+    /// Local mod: skill catalog row in the Dev/Admin panel.
+    AdminSkill(&'static str),
+    /// Local mod: Merchant, Stash, and Support Gem slots.
+    Merchant(usize),
+    Stash(usize),
+    Support(super::gems::SupportKind),
 }
 
 /// The one `GameTooltip`, and the column its lines go in.
@@ -169,6 +183,12 @@ pub(super) enum UiAction {
     Resume,
     MainMenu,
     Quit,
+    /// Local mod: resurrect hero in Town Sanctuary without losing gear/gold/stash.
+    RespawnTown,
+    /// Local mod: click `[E]` prompt to interact.
+    Interact,
+    /// Local mod: click `[T]` button to recall to Town Sanctuary.
+    RecallTown,
 }
 
 /// The colour a button returns to when not hovered.
@@ -467,6 +487,48 @@ pub(super) fn setup_hud(
                     ));
                 });
             });
+            // Local mod: bottom-centre [E] Interact Prompt when standing near Portal / Merchant / Stash.
+            root.spawn((
+                InteractPrompt,
+                edged_button(UiAction::Interact, Color::srgba(0.08, 0.05, 0.03, 0.94), GOLD),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Percent(50.0),
+                    bottom: Val::Px(88.0),
+                    width: Val::Px(320.0),
+                    margin: UiRect::left(Val::Px(-160.0)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    padding: UiRect::axes(Val::Px(14.0), Val::Px(7.0)),
+                    border: UiRect::all(Val::Px(2.0)),
+                    border_radius: BorderRadius::all(Val::Px(5.0)),
+                    display: Display::None,
+                    ..default()
+                },
+                Visibility::Hidden,
+            ))
+            .with_children(|p| {
+                p.spawn((InteractPromptText, centered(f, "[E] Interact", 14.0, GOLD)));
+            });
+            // Local mod: bottom-right Recall Town [T] button while on the road.
+            root.spawn((
+                TownBtn,
+                edged_button(UiAction::RecallTown, BUTTON, EDGE),
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: Val::Px(14.0),
+                    bottom: Val::Px(24.0),
+                    padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
+                    border: UiRect::all(Val::Px(1.0)),
+                    border_radius: BorderRadius::all(Val::Px(4.0)),
+                    display: Display::None,
+                    ..default()
+                },
+                Visibility::Hidden,
+            ))
+            .with_children(|b| {
+                b.spawn(text(f, "Recall Town [T]", 13.0, GOLD));
+            });
             root.spawn(Node {
                 width: Val::Percent(100.0),
                 padding: UiRect::all(Val::Px(10.0)),
@@ -497,15 +559,15 @@ pub(super) fn setup_hud(
                         },
                     ));
                 });
-                // The clock, with the level and the kill count on one line under it.
+                // Area header, with the level and kill/gold count on one line under it.
                 row.spawn(Node {
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
-                    row_gap: Val::Px(0.0),
+                    row_gap: Val::Px(2.0),
                     ..default()
                 })
                 .with_children(|col| {
-                    col.spawn((TimerText, centered(f, "00:00", 34.0, Color::WHITE)));
+                    col.spawn((TimerText, centered(f, "Town Sanctuary", 22.0, Color::WHITE)));
                     col.spawn(Node {
                         column_gap: Val::Px(14.0),
                         ..default()
@@ -822,12 +884,26 @@ pub(super) fn setup_hud(
             });
             root.spawn((OverStats, centered(f, "", 15.0, DIM)));
             root.spawn((
-                edged_button(UiAction::MainMenu, BUTTON, GOLD),
+                edged_button(UiAction::RespawnTown, BUTTON, Color::srgb(0.25, 0.85, 0.35)),
                 Node {
                     width: Val::Px(260.0),
                     justify_content: JustifyContent::Center,
                     padding: UiRect::axes(Val::Px(20.0), Val::Px(11.0)),
                     margin: UiRect::top(Val::Px(8.0)),
+                    border: UiRect::all(Val::Px(2.0)),
+                    border_radius: BorderRadius::all(Val::Px(4.0)),
+                    ..default()
+                },
+            ))
+            .with_children(|b| {
+                b.spawn(text(f, "Respawn in Town", 21.0, Color::srgb(0.3, 1.0, 0.45)));
+            });
+            root.spawn((
+                edged_button(UiAction::MainMenu, BUTTON, GOLD),
+                Node {
+                    width: Val::Px(260.0),
+                    justify_content: JustifyContent::Center,
+                    padding: UiRect::axes(Val::Px(20.0), Val::Px(9.0)),
                     border: UiRect::all(Val::Px(2.0)),
                     border_radius: BorderRadius::all(Val::Px(4.0)),
                     ..default()
@@ -841,7 +917,7 @@ pub(super) fn setup_hud(
                 ),
             ))
             .with_children(|b| {
-                b.spawn(text(f, "Play again", 22.0, GOLD));
+                b.spawn(text(f, "New Character / Menu", 18.0, GOLD));
             });
             root.spawn((
                 button(UiAction::Quit, Color::NONE),
@@ -857,12 +933,13 @@ pub(super) fn setup_hud(
         });
 }
 
-/// The menu's hero is the run's hero: respawned whenever the pick changes.
+/// The menu's hero is the run's hero: respawned whenever the pick changes, standing in Town Sanctuary.
 pub(super) fn menu_preview(
     mut commands: Commands,
     phase: Res<State<Phase>>,
     selection: Res<Selection>,
     mut run: ResMut<Run>,
+    layouts: Res<super::layout::ZoneLayouts>,
     heroes: Query<Entity, With<Hero>>,
     world: benilla_world::world_point::WorldPoint,
     mut shown: Local<Option<(usize, u32, usize)>>,
@@ -884,7 +961,7 @@ pub(super) fn menu_preview(
     let Some((class, (display, race, sex))) = want else {
         return;
     };
-    let mut pos = hero::arena(selection.stage_def());
+    let mut pos = super::town::town_pos(selection.stage, &layouts);
     if let Some(h) = world.terrain_height_under(pos) {
         pos.y = h;
     }
@@ -901,7 +978,7 @@ pub(super) fn menu_preview(
 }
 
 pub(super) fn start_run(run: &mut Run, selection: &mut Selection) -> bool {
-    let (Some(class), Some(&(_, race, _))) = (
+    let (Some(class), Some(&(_, race, sex))) = (
         selection.class_def(),
         selection.look.and_then(|i| selection.looks.get(i)),
     ) else {
@@ -913,13 +990,21 @@ pub(super) fn start_run(run: &mut Run, selection: &mut Selection) -> bool {
     *run = Run {
         class,
         race,
+        sex,
+        gold: 150,
         next_guid,
+        area: AreaMode::Town,
+        tier: 1,
         ..Run::default()
     };
     // Local mod: the class's first skill sits in the first skill slot; the rest drop.
     run.inv.skills[0] = Some(super::items::Item::skill(class.start, 1));
     run.sync_abilities();
     run.hp = run.stats().max_hp;
+    run.banner = Some((
+        "Northshire Sanctuary — Talk to Marcus or Arcanist Lyra (E), check Stash (E), or enter Map Portal (E)".into(),
+        5.5,
+    ));
     run.version += 1;
     true
 }
@@ -1021,8 +1106,9 @@ pub(super) fn looks_for(
     out
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn buttons(
+    mut commands: Commands,
     mut presses: Query<
         (&Interaction, &UiAction, &BaseColor, &mut BackgroundColor),
         Changed<Interaction>,
@@ -1030,7 +1116,42 @@ pub(super) fn buttons(
     mut next: ResMut<NextState<Phase>>,
     mut exit: MessageWriter<AppExit>,
     phase: Res<State<Phase>>,
+    mut state: (
+        ResMut<Run>,
+        ResMut<Rng>,
+        Res<Selection>,
+        Res<super::layout::ZoneLayouts>,
+        ResMut<super::town::MerchantStock>,
+        ResMut<super::enemies::Spawner>,
+        Res<super::town::NearbyInteractable>,
+    ),
+    world_q: (
+        benilla_world::world_point::WorldPoint,
+        benilla_world::collision::WorldCollision,
+    ),
+    mut hero_q: Query<(&mut Transform, &mut Hero, &mut crate::net::ObjectStore)>,
+    clear_on_advance: Query<
+        Entity,
+        Or<(
+            With<super::enemies::Enemy>,
+            With<super::enemies::Dying>,
+            With<super::enemies::Gem>,
+            With<super::items::GroundItem>,
+            With<super::town::ExitPortal>,
+        )>,
+    >,
 ) {
+    let (
+        ref mut run,
+        ref mut rng,
+        ref selection,
+        ref layouts,
+        ref mut merchant,
+        ref mut spawner,
+        ref nearby,
+    ) = state;
+    let (ref world, ref collision) = world_q;
+    let stage = selection.stage.min(data::MAPS.len() - 1);
     for (interaction, action, base, mut bg) in &mut presses {
         match interaction {
             Interaction::Hovered => bg.0 = BUTTON_HOT,
@@ -1042,6 +1163,47 @@ pub(super) fn buttons(
                     (UiAction::MainMenu, Phase::Paused | Phase::GameOver) => next.set(Phase::Menu),
                     (UiAction::Quit, Phase::Paused | Phase::GameOver) => {
                         exit.write(AppExit::Success);
+                    }
+                    (UiAction::RespawnTown, Phase::GameOver) => {
+                        if let Ok((mut tf, mut hm, mut store)) = hero_q.single_mut() {
+                            super::units::revive_unit(&mut store);
+                            super::town::recall_to_town(
+                                run, stage, layouts, &mut tf, &mut hm, world, collision,
+                            );
+                        }
+                        next.set(Phase::Playing);
+                    }
+                    (UiAction::RecallTown, Phase::Playing)
+                        if matches!(run.area, AreaMode::Road { .. }) =>
+                    {
+                        if let Ok((mut tf, mut hm, _)) = hero_q.single_mut() {
+                            super::town::recall_to_town(
+                                run, stage, layouts, &mut tf, &mut hm, world, collision,
+                            );
+                        }
+                    }
+                    (UiAction::Interact, Phase::Playing) => {
+                        if let Some(target) = nearby.0.as_ref() {
+                            if let Ok((mut tf, mut hm, _)) = hero_q.single_mut() {
+                                let entities: Vec<Entity> = clear_on_advance.iter().collect();
+                                super::town::activate_interactable(
+                                    target.kind,
+                                    &mut commands,
+                                    run,
+                                    rng,
+                                    selection,
+                                    layouts,
+                                    merchant,
+                                    spawner,
+                                    &mut next,
+                                    world,
+                                    collision,
+                                    &mut tf,
+                                    &mut hm,
+                                    &entities,
+                                );
+                            }
+                        }
                     }
                     _ => {}
                 }
@@ -1073,7 +1235,13 @@ pub(super) fn keys(
                 next.set(Phase::Playing);
             }
         }
-        Phase::LevelUp | Phase::Character => {}
+        Phase::LevelUp
+        | Phase::Character
+        | Phase::SkillTree
+        | Phase::Admin
+        | Phase::Merchant
+        | Phase::GemVendor
+        | Phase::Stash => {}
         Phase::GameOver => {
             if keys.just_pressed(KeyCode::Enter) {
                 next.set(Phase::Menu);
@@ -1220,6 +1388,10 @@ pub(super) fn refresh_hud(
     mut run: ResMut<Run>,
     selection: Res<Selection>,
     font: Res<HudFont>,
+    nearby: Res<super::town::NearbyInteractable>,
+    spawner: Res<super::enemies::Spawner>,
+    hero: Query<&Transform, With<Hero>>,
+    enemies: Query<&super::enemies::Enemy>,
     mut texts: ParamSet<(
         Query<&mut Text, With<LevelText>>,
         Query<&mut Text, With<TimerText>>,
@@ -1228,14 +1400,19 @@ pub(super) fn refresh_hud(
         Query<&mut Text, With<OverTitle>>,
         Query<&mut Text, With<OverStats>>,
         Query<&mut Text, With<XpText>>,
+        Query<&mut Text, With<InteractPromptText>>,
     )>,
-    mut xp_fill: Query<&mut Node, With<XpFill>>,
+    mut ui_vis: ParamSet<(
+        Query<&mut Node, With<XpFill>>,
+        Query<(&mut Node, &mut Visibility), With<InteractPrompt>>,
+        Query<(&mut Node, &mut Visibility), With<TownBtn>>,
+    )>,
     rows: Query<(Entity, Has<AbilityRow>), Or<(With<AbilityRow>, With<PassiveRow>)>>,
     mut sweeps: ResMut<Assets<SweepUiMaterial>>,
     mut last_version: Local<Option<u32>>,
 ) {
     let need = data::xp_to_next(run.level);
-    if let Ok(mut n) = xp_fill.single_mut() {
+    if let Ok(mut n) = ui_vis.p0().single_mut() {
         n.width = Val::Percent((run.xp / need * 100.0).clamp(0.0, 100.0));
     }
     if let Ok(mut t) = texts.p6().single_mut() {
@@ -1247,13 +1424,79 @@ pub(super) fn refresh_hud(
     if let Ok(mut t) = texts.p0().single_mut() {
         **t = format!("Level {}", run.level);
     }
-    let secs = run.elapsed as u32;
+    let alive = enemies.iter().filter(|e| !e.dead).count();
+    let header = match run.area {
+        AreaMode::Town => "Northshire Sanctuary (Town)".into(),
+        AreaMode::Road { tier } if run.road_boss_slain => {
+            format!("{} T{tier}  —  Boss Slain! Enter Exit Portal", selection.stage_def().name)
+        }
+        AreaMode::Road { tier } => {
+            let cleared = spawner.packs.iter().filter(|p| p.cleared).count();
+            let total = spawner.packs.len().max(1);
+            let boss_str = hero.single().ok().map_or_else(
+                || format!("Foes: {alive}"),
+                |htf| {
+                    let d = super::units::flat(spawner.boss_pos - htf.translation);
+                    let dist = d.length().round() as u32;
+                    let ang = (-d.z).atan2(d.x).to_degrees();
+                    let dir = match ((ang + 22.5 + 360.0) % 360.0 / 45.0) as u32 {
+                        0 => "E",
+                        1 => "NE",
+                        2 => "N",
+                        3 => "NW",
+                        4 => "W",
+                        5 => "SW",
+                        6 => "S",
+                        _ => "SE",
+                    };
+                    format!("Boss: {dist} yd {dir}")
+                },
+            );
+            format!(
+                "{} T{tier}  |  Packs: {cleared}/{total}  |  {boss_str}",
+                selection.stage_def().name
+            )
+        }
+    };
     if let Ok(mut t) = texts.p1().single_mut() {
-        **t = format!("{:02}:{:02}", secs / 60, secs % 60);
+        if **t != header {
+            **t = header;
+        }
     }
     let (kills, gold) = (run.kills, run.gold);
     if let Ok(mut t) = texts.p2().single_mut() {
         **t = format!("Kills {kills}    Gold {gold}");
+    }
+    let show_prompt = *phase.get() == Phase::Playing && nearby.0.is_some();
+    if let Some(target) = nearby.0.as_ref() {
+        if let Ok(mut t) = texts.p7().single_mut() {
+            if **t != target.prompt {
+                **t = target.prompt.clone();
+            }
+        }
+    }
+    if let Ok((mut node, mut vis)) = ui_vis.p1().single_mut() {
+        let want_d = if show_prompt { Display::Flex } else { Display::None };
+        let want_v = if show_prompt { Visibility::Inherited } else { Visibility::Hidden };
+        if node.display != want_d {
+            node.display = want_d;
+        }
+        if *vis != want_v {
+            *vis = want_v;
+        }
+    }
+    let show_town = *phase.get() == Phase::Playing
+        && matches!(run.area, AreaMode::Road { .. })
+        && run.dead_t.is_none();
+    if let Ok((mut node, mut vis)) = ui_vis.p2().single_mut() {
+        let want_d = if show_town { Display::Flex } else { Display::None };
+        let want_v = if show_town { Visibility::Inherited } else { Visibility::Hidden };
+        if node.display != want_d {
+            node.display = want_d;
+        }
+        if *vis != want_v {
+            *vis = want_v;
+        }
     }
     let banner = match run.banner.as_mut() {
         Some((msg, t)) => {
@@ -1269,8 +1512,8 @@ pub(super) fn refresh_hud(
     if banner.is_empty() {
         run.banner = None;
     }
-    // The picker owns the screen: an announcement waits until it closes.
-    let banner = if *phase.get() == Phase::LevelUp {
+    // Modal screens own the centre of the window (and draw their own footer banner).
+    let banner = if *phase.get() != Phase::Playing {
         String::new()
     } else {
         banner
@@ -1722,10 +1965,12 @@ fn cast_at(def: &'static AbilityDef, level: u8, stats: &Stats) -> Cast {
         level,
         cd: 0.0,
     };
-    let mult = o.damage_mult() * stats.might;
+    let profile = super::gems::ability_profile(def);
+    let flat_bonus = stats.damage * (0.35 + 0.08 * def.cooldown);
+    let mult = stats.might * stats.school_amp(profile.school);
     Cast {
-        dmg: def.damage * mult,
-        dot: def.dot * mult,
+        dmg: (def.damage * o.damage_mult() + flat_bonus) * mult,
+        dot: def.dot * o.damage_mult() * mult,
         count: o.count(),
         radius: o.radius(stats),
         duration: o.duration(),
@@ -1947,6 +2192,20 @@ fn stat_label(stat: Stat) -> &'static str {
         Stat::Growth => "Experience gained",
         Stat::Armor => "Damage blocked per hit",
         Stat::Crit => "Critical strike chance",
+        Stat::Strength => "Strength",
+        Stat::Agility => "Agility",
+        Stat::Intelligence => "Intelligence",
+        Stat::Damage => "Flat Damage",
+        Stat::Reach => "Attack reach",
+        Stat::SpellAmp => "Spell amplifier",
+        Stat::CritMult => "Crit multiplier",
+        Stat::DoubleHit => "Extra attack chance",
+        Stat::FireAmp => "Fire damage",
+        Stat::FrostAmp => "Frost damage",
+        Stat::ShadowAmp => "Shadow damage",
+        Stat::HolyAmp => "Holy damage",
+        Stat::NatureAmp => "Nature damage",
+        Stat::PhysAmp => "Physical damage",
     }
 }
 
@@ -1962,9 +2221,23 @@ fn passive_text(stat: Stat, v: f32) -> String {
         Stat::Growth => format!("Increases the experience you gain by {}.", pct(v)),
         Stat::Armor => format!("Reduces the damage of every hit you take by {}.", num(v)),
         Stat::Crit => format!(
-            "Increases your chance to critically strike for double damage by {}.",
+            "Increases your chance to critically strike for bonus damage by {}.",
             pct(v)
         ),
+        Stat::Strength => format!("Increases Strength by {} (HP, Armor, Physical Damage).", num(v)),
+        Stat::Agility => format!("Increases Agility by {} (Haste, Crit, Move Speed).", num(v)),
+        Stat::Intelligence => format!("Increases Intelligence by {} (Spell Amp, Elemental Amps, XP).", num(v)),
+        Stat::Damage => format!("Adds {} flat base damage to your abilities.", num(v)),
+        Stat::Reach => format!("Increases melee & cast reach by {}.", pct(v)),
+        Stat::SpellAmp => format!("Amplifies spell damage by {}.", pct(v)),
+        Stat::CritMult => format!("Increases critical strike damage multiplier by {}.", pct(v)),
+        Stat::DoubleHit => format!("Grants {} chance to strike an extra time.", pct(v)),
+        Stat::FireAmp => format!("Increases Fire damage by {}.", pct(v)),
+        Stat::FrostAmp => format!("Increases Frost damage by {}.", pct(v)),
+        Stat::ShadowAmp => format!("Increases Shadow damage by {}.", pct(v)),
+        Stat::HolyAmp => format!("Increases Holy damage by {}.", pct(v)),
+        Stat::NatureAmp => format!("Increases Nature damage by {}.", pct(v)),
+        Stat::PhysAmp => format!("Increases Physical damage by {}.", pct(v)),
     }
 }
 
@@ -1973,14 +2246,28 @@ pub(super) fn stat_total(stat: Stat, s: &Stats) -> String {
     match stat {
         Stat::Might => format!("Damage dealt: {}", pct(s.might)),
         Stat::MaxHp => format!("Maximum health: {}", num(s.max_hp)),
-        Stat::Speed => format!("Movement speed: {} yd per second", num(s.speed)),
-        Stat::Regen => format!("Health restored: {} per second", num(s.regen)),
-        Stat::Haste => format!("Cooldowns: {} shorter", pct(s.haste.min(0.65))),
+        Stat::Speed => format!("Movement speed: {} yd/s", num(s.speed)),
+        Stat::Regen => format!("Health restored: {}/sec", num(s.regen)),
+        Stat::Haste => format!("Cooldowns: {} shorter", pct(s.haste.min(0.75))),
         Stat::Area => format!("Area of effect: {}", pct(s.area)),
         Stat::Magnet => format!("Pickup range: {} yd", num(s.magnet)),
         Stat::Growth => format!("Experience gained: {}", pct(s.growth)),
         Stat::Armor => format!("Damage blocked per hit: {}", num(s.armor)),
         Stat::Crit => format!("Critical strike chance: {}", pct(s.crit)),
+        Stat::Strength => format!("Strength: {}", num(s.strength)),
+        Stat::Agility => format!("Agility: {}", num(s.agility)),
+        Stat::Intelligence => format!("Intelligence: {}", num(s.intelligence)),
+        Stat::Damage => format!("Bonus flat damage: +{}", num(s.damage)),
+        Stat::Reach => format!("Attack reach: {}", pct(s.reach)),
+        Stat::SpellAmp => format!("Spell amplifier: {}", pct(s.spell_amp)),
+        Stat::CritMult => format!("Crit multiplier: {}", pct(s.crit_mult)),
+        Stat::DoubleHit => format!("Extra strike chance: {}", pct(s.double_hit)),
+        Stat::FireAmp => format!("Fire damage: {}", pct(s.fire_amp)),
+        Stat::FrostAmp => format!("Frost damage: {}", pct(s.frost_amp)),
+        Stat::ShadowAmp => format!("Shadow damage: {}", pct(s.shadow_amp)),
+        Stat::HolyAmp => format!("Holy damage: {}", pct(s.holy_amp)),
+        Stat::NatureAmp => format!("Nature damage: {}", pct(s.nature_amp)),
+        Stat::PhysAmp => format!("Physical damage: {}", pct(s.phys_amp)),
     }
 }
 
@@ -1996,7 +2283,7 @@ fn item_tip(
         ItemKind::Gear(slot) => {
             let mut l = vec![TipLine::new(it.name.clone(), it.rarity.color())
                 .header()
-                .right(slot.label(), Color::WHITE)];
+                .right(format!("{} • iLvl {}", slot.label(), it.item_level), Color::WHITE)];
             for &(stat, v) in &it.mods {
                 l.push(TipLine::new(super::items::mod_text(stat, v), Color::srgb(0.12, 1.0, 0.0)));
             }
@@ -2009,8 +2296,24 @@ fn item_tip(
                 cd: 0.0,
             };
             let mut l = ability_tip(&o, stats, spells);
-            l.insert(1, TipLine::new("Skill", super::cards::RARE));
+            let prof = super::gems::ability_profile(o.def);
+            l.insert(
+                1,
+                TipLine::new(
+                    format!("Skill • {} [{}]", prof.school.label(), prof.tags.format()),
+                    prof.school.color(),
+                ),
+            );
             l
+        }
+        ItemKind::Support(gem) => {
+            vec![
+                TipLine::new(gem.name(), gem.color())
+                    .header()
+                    .right("Support Gem", Color::WHITE),
+                TipLine::new(gem.tag_requirement(), TIP_GREY),
+                TipLine::new(gem.summary(), GOLD),
+            ]
         }
     };
     lines.push(TipLine::new(hint, DIM));
@@ -2037,10 +2340,24 @@ fn node_tip(i: usize, run: &Run) -> Vec<TipLine> {
     } else {
         (format!("Click to take ({} points left)", run.points), Color::WHITE)
     };
+    let tier = if node.keystone {
+        "Keystone"
+    } else if node.notable {
+        "Notable"
+    } else {
+        node.sector.label()
+    };
+    let name_col = if node.keystone {
+        super::cards::LEGENDARY
+    } else if node.notable {
+        super::cards::EPIC
+    } else {
+        Color::WHITE
+    };
     vec![
-        TipLine::new(node.name, if node.notable { super::cards::EPIC } else { Color::WHITE })
+        TipLine::new(node.name, name_col)
             .header()
-            .right(if node.notable { "Notable" } else { "" }, TIP_GREY),
+            .right(tier, TIP_GREY),
         TipLine::new(super::items::mod_text(node.stat, node.value), GOLD),
         TipLine::new(state.0, state.1),
     ]
@@ -2131,6 +2448,8 @@ pub(super) fn icon_tooltip(
     mut commands: Commands,
     phase: Res<State<Phase>>,
     run: Res<Run>,
+    merchant: Res<super::town::MerchantStock>,
+    stash: Res<super::town::Stash>,
     spells: Option<Res<crate::ui_action::Spells>>,
     font: Res<HudFont>,
     ui_scale: Res<UiScale>,
@@ -2214,6 +2533,35 @@ pub(super) fn icon_tooltip(
             lines
         }),
         TipFor::Node(i) => Some(node_tip(i, &run)),
+        TipFor::AdminSkill(key) => {
+            let rank = run
+                .abilities
+                .iter()
+                .find(|o| o.def.key == key)
+                .map_or(1, |o| o.level);
+            Some(item_tip(
+                &super::items::Item::skill(key, rank),
+                &stats,
+                spells.as_deref(),
+                "Click: slot or rank up",
+            ))
+        }
+        TipFor::Merchant(i) => merchant.items.get(i).cloned().flatten().map(|it| {
+            let price = super::town::item_price(&it);
+            let hint = format!("Click: buy for {price} gold");
+            item_tip(&it, &stats, spells.as_deref(), &hint)
+        }),
+        TipFor::Stash(i) => stash.slots.get(i).cloned().flatten().map(|it| {
+            item_tip(&it, &stats, spells.as_deref(), "Click: withdraw to your bag")
+        }),
+        TipFor::Support(gem) => Some(vec![
+            TipLine::new(gem.name(), gem.color())
+                .header()
+                .right("Support Gem", Color::WHITE),
+            TipLine::new(gem.tag_requirement(), TIP_GREY),
+            TipLine::new(gem.summary(), GOLD),
+            TipLine::new("Click socketed gem to return to backpack", DIM),
+        ]),
         TipFor::Mobility => run.mobility().map(|m| {
             vec![
                 TipLine::new(spell_name(spells.as_deref(), m.spell, m.name), Color::WHITE).header(),

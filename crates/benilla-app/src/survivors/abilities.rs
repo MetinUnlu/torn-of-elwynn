@@ -24,6 +24,8 @@ pub(super) struct Hit {
     pub splash: f32,
     pub crit: bool,
     pub color: u32,
+    /// Local mod: Life Leech Support heals a fraction of Max HP on hit.
+    pub leech_frac: f32,
 }
 
 impl Hit {
@@ -39,6 +41,7 @@ impl Hit {
             splash: 0.0,
             crit,
             color: COLOR_MELEE,
+            leech_frac: 0.0,
         }
     }
 }
@@ -102,15 +105,32 @@ fn mark_secs(def: &AbilityDef, duration: f32) -> f32 {
     }
 }
 
-fn hit_for(def: &AbilityDef, p: &Params, target: Entity, damage: f32, crit: bool) -> Hit {
+fn hit_for(
+    def: &AbilityDef,
+    p: &Params,
+    target: Entity,
+    damage: f32,
+    crit: bool,
+    sup: &super::gems::SupportEffect,
+) -> Hit {
+    let effect = if sup.chill && def.effect == Effect::None {
+        Effect::Slow(0.65, 2.5)
+    } else {
+        def.effect
+    };
+    let dot_dur = if sup.burn && p.duration <= 0.0 {
+        3.0
+    } else {
+        p.duration
+    };
     Hit {
         target,
         damage,
         dot: p.dot,
-        dot_dur: p.duration,
-        effect: def.effect,
+        dot_dur,
+        effect,
         mark: def.mark,
-        mark_dur: mark_secs(def, p.duration),
+        mark_dur: mark_secs(def, dot_dur),
         splash: if matches!(def.kind, Kind::Bolt | Kind::Strike) {
             p.radius
         } else {
@@ -122,6 +142,7 @@ fn hit_for(def: &AbilityDef, p: &Params, target: Entity, damage: f32, crit: bool
         } else {
             COLOR_SPELL
         },
+        leech_frac: sup.leech_frac,
     }
 }
 
@@ -139,9 +160,9 @@ fn schedule(
     }
 }
 
-fn roll(rng: &mut Rng, crit: f32, dmg: f32) -> (f32, bool) {
+fn roll(rng: &mut Rng, crit: f32, crit_mult: f32, dmg: f32) -> (f32, bool) {
     if rng.f32() < crit {
-        (dmg * 2.0, true)
+        (dmg * crit_mult, true)
     } else {
         (dmg, false)
     }
@@ -206,7 +227,7 @@ pub(super) fn cast_abilities(
     mut hits: MessageWriter<Hit>,
 ) {
     let dt = time.delta_secs();
-    if run.dead_t.is_some() || dt <= 0.0 {
+    if matches!(run.area, super::AreaMode::Town) || run.dead_t.is_some() || dt <= 0.0 {
         return;
     }
     let Ok((me, htf)) = hero.single() else { return };
@@ -239,22 +260,62 @@ pub(super) fn cast_abilities(
         }
         let o = &run.abilities[i];
         let def = o.def;
-        let mult = o.damage_mult() * stats.might;
-        let p = Params {
-            dmg: def.damage * mult,
-            dot: def.dot * mult,
-            count: o.count() as usize,
-            radius: o.radius(&stats),
-            duration: o.duration(),
-            cooldown: o.cooldown(&stats),
+        let profile = super::gems::ability_profile(def);
+        let skill_slot = run
+            .inv
+            .skills
+            .iter()
+            .position(|s| {
+                s.as_ref()
+                    .is_some_and(|it| it.kind == super::items::ItemKind::Skill(def.key))
+            })
+            .unwrap_or(i);
+        let linked = run
+            .inv
+            .supports
+            .get(skill_slot)
+            .copied()
+            .unwrap_or([None, None]);
+        let sup = super::gems::supports_apply(def, &linked);
+        let extra_school = match profile.school {
+            super::gems::DamageSchool::Fire => sup.fire_bonus,
+            super::gems::DamageSchool::Frost => sup.frost_bonus,
+            _ => 0.0,
         };
+        let school_mult = stats.school_amp(profile.school) + extra_school;
+        let flat_bonus = stats.damage * (0.35 + 0.08 * def.cooldown);
+        let mult = stats.might * school_mult * sup.damage_mult;
+        let haste_eff = (stats.haste + sup.speed_bonus).min(0.75);
+        let base_cd = def.cooldown * 0.93f32.powi(i32::from(o.level) - 1);
+        let cooldown = (base_cd * (1.0 - haste_eff).max(0.25)).max(0.18);
+        let extra_proj = if profile.tags.has(super::gems::SkillTags::PROJECTILE) {
+            sup.extra_projectiles
+        } else {
+            0
+        };
+        let extra_chain = if def.kind == Kind::Chain {
+            sup.extra_chains
+        } else {
+            0
+        };
+        let p = Params {
+            dmg: (def.damage * o.damage_mult() + flat_bonus) * mult,
+            dot: (def.dot * o.damage_mult() + if sup.burn { def.damage * 0.25 } else { 0.0 }) * mult,
+            count: (o.count() + extra_proj + extra_chain) as usize,
+            radius: o.radius(&stats) * sup.area_mult,
+            duration: o.duration(),
+            cooldown,
+        };
+        let crit_chance = (stats.crit + sup.crit_bonus).clamp(0.0, 0.95);
+        let crit_mult = stats.crit_mult + sup.crit_mult_bonus;
+        let double_strike = rng.f32() < (stats.double_hit + sup.double_hit_bonus).clamp(0.0, 0.85);
         let speed = speed_of(def.spell);
         let fired = match def.kind {
             Kind::Bolt | Kind::Strike | Kind::Melee => {
                 let reach = if def.kind == Kind::Melee {
-                    def.range + 0.5
+                    def.range * stats.reach + 0.5
                 } else {
-                    def.range
+                    def.range * stats.reach
                 };
                 let targets = if matches!(
                     def.key,
@@ -276,15 +337,45 @@ pub(super) fn cast_abilities(
                         fx.cast(me, def.spell, &entities(&targets), None);
                     }
                     for f in &targets {
-                        let (dmg, crit) = roll(&mut rng, stats.crit, p.dmg);
+                        let (dmg, crit) = roll(&mut rng, crit_chance, crit_mult, p.dmg);
                         let delay = if speed > 0.0 { f.dist / speed } else { 0.0 };
                         schedule(
                             &mut pending,
                             &mut hits,
                             now,
                             delay,
-                            hit_for(def, &p, f.e, dmg, crit),
+                            hit_for(def, &p, f.e, dmg, crit, &sup),
                         );
+                        if double_strike {
+                            let (dmg2, crit2) = roll(&mut rng, crit_chance, crit_mult, p.dmg);
+                            schedule(
+                                &mut pending,
+                                &mut hits,
+                                now,
+                                delay + 0.14,
+                                hit_for(def, &p, f.e, dmg2, crit2, &sup),
+                            );
+                        }
+                        if def.kind == Kind::Bolt && sup.extra_chains > 0 {
+                            if let Some(bounce) = foes
+                                .iter()
+                                .filter(|o| o.e != f.e && flat(o.pos - f.pos).length() <= 10.0)
+                                .min_by(|a, b| {
+                                    flat(a.pos - f.pos)
+                                        .length()
+                                        .total_cmp(&flat(b.pos - f.pos).length())
+                                })
+                            {
+                                let (bdmg, bcrit) = roll(&mut rng, crit_chance, crit_mult, p.dmg * 0.8);
+                                schedule(
+                                    &mut pending,
+                                    &mut hits,
+                                    now,
+                                    delay + 0.10,
+                                    hit_for(def, &p, bounce.e, bdmg, bcrit, &sup),
+                                );
+                            }
+                        }
                     }
                     true
                 }
@@ -305,14 +396,14 @@ pub(super) fn cast_abilities(
                 } else {
                     fx.cast(me, def.spell, &entities(&targets), None);
                     for f in &targets {
-                        let (dmg, crit) = roll(&mut rng, stats.crit, p.dmg);
+                        let (dmg, crit) = roll(&mut rng, crit_chance, crit_mult, p.dmg);
                         let delay = if speed > 0.0 { f.dist / speed } else { 0.0 };
                         schedule(
                             &mut pending,
                             &mut hits,
                             now,
                             delay,
-                            hit_for(def, &p, f.e, dmg, crit),
+                            hit_for(def, &p, f.e, dmg, crit, &sup),
                         );
                     }
                     true
@@ -383,14 +474,18 @@ pub(super) fn cast_abilities(
                     }
                     fx.cast(me, def.spell, &entities(&chain), None);
                     for (k, f) in chain.iter().enumerate() {
-                        let (dmg, crit) =
-                            roll(&mut rng, stats.crit, p.dmg * 0.85f32.powi(k as i32));
+                        let (dmg, crit) = roll(
+                            &mut rng,
+                            crit_chance,
+                            crit_mult,
+                            p.dmg * 0.85f32.powi(k as i32),
+                        );
                         schedule(
                             &mut pending,
                             &mut hits,
                             now,
                             0.08 * k as f32,
-                            hit_for(def, &p, f.e, dmg, crit),
+                            hit_for(def, &p, f.e, dmg, crit, &sup),
                         );
                     }
                     true
@@ -418,7 +513,7 @@ pub(super) fn cast_abilities(
                             &mut hits,
                             now,
                             delay,
-                            hit_for(def, &p, f.e, 0.0, false),
+                            hit_for(def, &p, f.e, 0.0, false, &sup),
                         );
                     }
                     true
@@ -433,8 +528,8 @@ pub(super) fn cast_abilities(
                         fx.impact(f.e, def.spell);
                     }
                     for f in &targets {
-                        let (dmg, crit) = roll(&mut rng, stats.crit, p.dmg);
-                        hits.write(hit_for(def, &p, f.e, dmg, crit));
+                        let (dmg, crit) = roll(&mut rng, crit_chance, crit_mult, p.dmg);
+                        hits.write(hit_for(def, &p, f.e, dmg, crit, &sup));
                     }
                     true
                 }
@@ -446,8 +541,8 @@ pub(super) fn cast_abilities(
                 } else {
                     for f in &targets {
                         fx.impact(f.e, 403);
-                        let (dmg, crit) = roll(&mut rng, stats.crit, p.dmg);
-                        hits.write(hit_for(def, &p, f.e, dmg, crit));
+                        let (dmg, crit) = roll(&mut rng, crit_chance, crit_mult, p.dmg);
+                        hits.write(hit_for(def, &p, f.e, dmg, crit, &sup));
                     }
                     true
                 }
@@ -577,7 +672,7 @@ pub(super) fn tick_areas(
                 if area.impact != 0 && i < 12 {
                     fx.impact(f.e, area.impact);
                 }
-                let (dmg, crit) = roll(&mut rng, stats.crit, area.damage);
+                let (dmg, crit) = roll(&mut rng, stats.crit, stats.crit_mult, area.damage);
                 hits.write(Hit {
                     target: f.e,
                     damage: dmg,
@@ -589,6 +684,7 @@ pub(super) fn tick_areas(
                     splash: 0.0,
                     crit,
                     color: COLOR_SPELL,
+                    leech_frac: 0.0,
                 });
             }
         }
@@ -619,7 +715,7 @@ pub(super) fn tick_areas(
             }
             fx.cast(e, totem.cast, &[], None);
             for f in &targets {
-                let (dmg, crit) = roll(&mut rng, stats.crit, totem.damage);
+                let (dmg, crit) = roll(&mut rng, stats.crit, stats.crit_mult, totem.damage);
                 hits.write(Hit {
                     color: COLOR_SPELL,
                     ..Hit::direct(f.e, dmg, crit)
@@ -639,7 +735,7 @@ pub(super) fn tick_areas(
                 .and_then(|s| s.catalog.get(totem.cast))
                 .map_or(0.0, |d| d.speed);
             let delay = if speed > 0.0 { dist / speed } else { 0.0 };
-            let (dmg, crit) = roll(&mut rng, stats.crit, totem.damage);
+            let (dmg, crit) = roll(&mut rng, stats.crit, stats.crit_mult, totem.damage);
             schedule(
                 &mut pending,
                 &mut hits,
@@ -721,7 +817,16 @@ pub(super) fn apply_hits(
             });
             run.kills += 1;
             if en.boss {
-                run.banner = Some((format!("{} is slain!", en.def.name), 3.0));
+                run.bosses += 1;
+                run.road_boss_slain = true;
+                run.banner = Some((
+                    format!(
+                        "{} slain! Step into the Portal ahead for Tier {} (or press T to Recall)",
+                        en.def.name,
+                        run.tier + 1
+                    ),
+                    4.5,
+                ));
             }
         };
 
@@ -745,6 +850,10 @@ pub(super) fn apply_hits(
             if let Effect::Drain(frac) = h.effect {
                 let max = run.stats().max_hp;
                 run.hp = (run.hp + dmg * frac).min(max);
+            }
+            if h.leech_frac > 0.0 {
+                let max = run.stats().max_hp;
+                run.hp = (run.hp + (max * h.leech_frac).min(dmg * 0.25)).min(max);
             }
         }
         if h.dot > 0.0 && h.dot_dur > 0.0 {

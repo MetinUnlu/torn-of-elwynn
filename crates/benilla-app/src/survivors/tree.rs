@@ -1,110 +1,988 @@
-//! Local mod: the passive tree. A small web of WoW buff icons around a centre: Power up top,
-//! Haste to the right, Defence to the left, a bridge node between each pair. Each level is a
-//! point; a node can be taken once it touches one already taken.
+//! Local mod: Separate 180-node Passive Skill Tree (`Phase::SkillTree`, opened via `P` / `K`)
+//! with pan & zoom canvas, 3 primary attribute sectors (Strength, Agility, Intelligence),
+//! hybrid ring bridges, notables, and keystones backed by a 256-bit `[u64; 4]` allocation mask.
+
+use std::sync::LazyLock;
+
+use bevy::input::mouse::MouseWheel;
+use bevy::prelude::*;
 
 use super::data::Stat;
-use super::Run;
+use super::{hud, Phase, Run};
 
-pub(super) struct Node {
+pub(super) const TREE_SIZE: f32 = 1600.0;
+pub(super) const CENTER: f32 = 800.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Sector {
+    Core,
+    Strength,
+    Agility,
+    Intelligence,
+    Hybrid,
+}
+
+impl Sector {
+    pub fn color(self) -> Color {
+        match self {
+            Self::Core => Color::srgb(0.95, 0.80, 0.30),
+            Self::Strength => Color::srgb(0.92, 0.32, 0.28),
+            Self::Agility => Color::srgb(0.28, 0.86, 0.44),
+            Self::Intelligence => Color::srgb(0.32, 0.64, 1.0),
+            Self::Hybrid => Color::srgb(0.82, 0.56, 0.96),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Core => "Origin",
+            Self::Strength => "Strength Sector",
+            Self::Agility => "Agility Sector",
+            Self::Intelligence => "Intelligence Sector",
+            Self::Hybrid => "Hybrid Bridge",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct NodeDef {
     pub name: &'static str,
     pub stat: Stat,
     pub value: f32,
-    /// Centre in the tree's 360 by 360 box.
-    pub at: (f32, f32),
-    /// The end of a branch: bigger, and worth more.
+    pub x: f32,
+    pub y: f32,
     pub notable: bool,
+    pub keystone: bool,
+    pub sector: Sector,
 }
 
-const fn n(name: &'static str, stat: Stat, value: f32, x: f32, y: f32) -> Node {
-    Node {
-        name,
-        stat,
-        value,
-        at: (x, y),
-        notable: false,
-    }
+struct Graph {
+    nodes: Vec<NodeDef>,
+    links: Vec<(usize, usize)>,
 }
 
-const fn big(name: &'static str, stat: Stat, value: f32, x: f32, y: f32) -> Node {
-    Node {
-        notable: true,
-        ..n(name, stat, value, x, y)
-    }
+fn build_graph() -> Graph {
+    let mut nodes = Vec::with_capacity(200);
+    let mut links = Vec::with_capacity(320);
+
+    let add = |nodes: &mut Vec<NodeDef>,
+               name: &'static str,
+               stat: Stat,
+               value: f32,
+               x: f32,
+               y: f32,
+               notable: bool,
+               keystone: bool,
+               sector: Sector|
+     -> usize {
+        let idx = nodes.len();
+        nodes.push(NodeDef {
+            name,
+            stat,
+            value,
+            x,
+            y,
+            notable,
+            keystone,
+            sector,
+        });
+        idx
+    };
+
+    // Node 0: Origin
+    add(
+        &mut nodes,
+        "Origin",
+        Stat::Might,
+        0.0,
+        CENTER,
+        CENTER,
+        true,
+        false,
+        Sector::Core,
+    );
+
+    let polar = |angle_deg: f32, radius: f32| -> (f32, f32) {
+        let r = angle_deg.to_radians();
+        (CENTER + r.cos() * radius, CENTER + r.sin() * radius)
+    };
+
+    // Build 3 symmetric ARPG attribute wings (58 nodes each -> 174) + 6 bridge connectors -> 181 nodes total.
+    let mut build_wing = |sector: Sector, base_deg: f32| {
+        let (minor_pool, notable_pool, keystone_pool): (
+            &[(&'static str, Stat, f32)],
+            &[(&'static str, Stat, f32)],
+            &[(&'static str, Stat, f32)],
+        ) = match sector {
+            Sector::Strength => (
+                &[
+                    ("Might", Stat::Strength, 6.0),
+                    ("Vigor", Stat::MaxHp, 0.06),
+                    ("Iron Skin", Stat::Armor, 2.5),
+                    ("Brute Blows", Stat::Damage, 6.0),
+                    ("Heavy Swing", Stat::PhysAmp, 0.08),
+                    ("Sweeping Reach", Stat::Reach, 0.05),
+                    ("Cleave Master", Stat::Area, 0.06),
+                    ("Twin Fury", Stat::DoubleHit, 0.03),
+                ],
+                &[
+                    ("Blood of the Mountain", Stat::MaxHp, 0.16),
+                    ("Warlord's Might", Stat::Strength, 18.0),
+                    ("Crushing Blow", Stat::Damage, 18.0),
+                    ("Siegebreaker", Stat::PhysAmp, 0.22),
+                    ("Colossus Reach", Stat::Reach, 0.14),
+                    ("Iron Bastion", Stat::Armor, 9.0),
+                    ("Executioner's Tempo", Stat::DoubleHit, 0.09),
+                ],
+                &[
+                    ("Titan's Grip", Stat::Strength, 32.0),
+                    ("Juggernaut Unbroken", Stat::MaxHp, 0.30),
+                    ("Merciless Rampage", Stat::DoubleHit, 0.18),
+                ],
+            ),
+            Sector::Agility => (
+                &[
+                    ("Grace", Stat::Agility, 6.0),
+                    ("Alacrity", Stat::Haste, 0.04),
+                    ("Precision", Stat::Crit, 0.025),
+                    ("Heartseeker", Stat::CritMult, 0.12),
+                    ("Fleet Foot", Stat::Speed, 0.04),
+                    ("Keen Strike", Stat::Damage, 5.0),
+                    ("Flurry", Stat::DoubleHit, 0.035),
+                    ("Bowyer's Sight", Stat::Reach, 0.05),
+                ],
+                &[
+                    ("Phantom Reflexes", Stat::Agility, 18.0),
+                    ("Windrunner's Quiver", Stat::Haste, 0.12),
+                    ("Deadeye", Stat::Crit, 0.08),
+                    ("Lethality", Stat::CritMult, 0.35),
+                    ("Shadowstep", Stat::Speed, 0.12),
+                    ("Blade Dance", Stat::DoubleHit, 0.10),
+                    ("Sniper's Edge", Stat::PhysAmp, 0.20),
+                ],
+                &[
+                    ("Tempest of Blades", Stat::Haste, 0.22),
+                    ("Apex Assassin", Stat::CritMult, 0.60),
+                    ("Windforce", Stat::Agility, 32.0),
+                ],
+            ),
+            Sector::Intelligence => (
+                &[
+                    ("Wisdom", Stat::Intelligence, 6.0),
+                    ("Arcane Surge", Stat::SpellAmp, 0.07),
+                    ("Pyromancy", Stat::FireAmp, 0.09),
+                    ("Cryomancy", Stat::FrostAmp, 0.09),
+                    ("Void Whisper", Stat::ShadowAmp, 0.09),
+                    ("Sunfire", Stat::HolyAmp, 0.09),
+                    ("Wildbloom", Stat::NatureAmp, 0.09),
+                    ("Scholar", Stat::Growth, 0.07),
+                ],
+                &[
+                    ("Archmage's Brilliance", Stat::Intelligence, 18.0),
+                    ("Spellweaver", Stat::SpellAmp, 0.20),
+                    ("Conflagration", Stat::FireAmp, 0.24),
+                    ("Deep Freeze", Stat::FrostAmp, 0.24),
+                    ("Abyssal Pact", Stat::ShadowAmp, 0.24),
+                    ("Sacred Light", Stat::HolyAmp, 0.24),
+                    ("Stormcaller", Stat::NatureAmp, 0.24),
+                ],
+                &[
+                    ("Arcane Supremacy", Stat::SpellAmp, 0.38),
+                    ("Grand Magus", Stat::Intelligence, 32.0),
+                    ("Prismatic Overlord", Stat::Might, 0.28),
+                ],
+            ),
+            _ => unreachable!(),
+        };
+
+        let mut pick_minor = {
+            let mut k = 0usize;
+            move || {
+                let item = minor_pool[k % minor_pool.len()];
+                k += 1;
+                item
+            }
+        };
+        let mut pick_notable = {
+            let mut k = 0usize;
+            move || {
+                let item = notable_pool[k % notable_pool.len()];
+                k += 1;
+                item
+            }
+        };
+
+        // 1) Central trunk (rings r = 85, 165, 245, 330, 420)
+        let mut trunk = Vec::new();
+        for (step, &rad) in [85.0, 165.0, 245.0, 330.0, 420.0].iter().enumerate() {
+            let (name, stat, val) = if step == 2 {
+                pick_notable()
+            } else {
+                pick_minor()
+            };
+            let (x, y) = polar(base_deg, rad);
+            let idx = add(
+                &mut nodes,
+                name,
+                stat,
+                val,
+                x,
+                y,
+                step == 2,
+                false,
+                sector,
+            );
+            let prev = if let Some(&p) = trunk.last() { p } else { 0 };
+            links.push((prev, idx));
+            trunk.push(idx);
+        }
+
+        // 2) Two flanking arcs (left -28..0 deg and right 0..+28 deg) radiating through 4 tiers
+        let mut left_arc = Vec::new();
+        let mut right_arc = Vec::new();
+        for (tier, &(rad, spread, is_not)) in [
+            (130.0, 24.0, false),
+            (215.0, 28.0, false),
+            (305.0, 30.0, true),
+            (395.0, 26.0, false),
+            (490.0, 20.0, true),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let (ln, ls, lv) = if is_not { pick_notable() } else { pick_minor() };
+            let (lx, ly) = polar(base_deg - spread, rad);
+            let li = add(&mut nodes, ln, ls, lv, lx, ly, is_not, false, sector);
+            if tier == 0 {
+                links.push((trunk[0], li));
+            } else {
+                links.push((left_arc[left_arc.len() - 1], li));
+                if tier % 2 == 1 {
+                    links.push((trunk[tier.min(trunk.len() - 1)], li));
+                }
+            }
+            left_arc.push(li);
+
+            let (rn, rs, rv) = if is_not { pick_notable() } else { pick_minor() };
+            let (rx, ry) = polar(base_deg + spread, rad);
+            let ri = add(&mut nodes, rn, rs, rv, rx, ry, is_not, false, sector);
+            if tier == 0 {
+                links.push((trunk[0], ri));
+            } else {
+                links.push((right_arc[right_arc.len() - 1], ri));
+                if tier % 2 == 1 {
+                    links.push((trunk[tier.min(trunk.len() - 1)], ri));
+                }
+            }
+            right_arc.push(ri);
+        }
+
+        // 3) Outer sub-clusters (small 4-node diamond wheels along both flanks and outer rim -> 187 total nodes)
+        for &(base_node, angle_off, rad_mid) in &[
+            (trunk[1], -15.0, 220.0),
+            (trunk[1], 15.0, 220.0),
+            (left_arc[1], -44.0, 285.0),
+            (right_arc[1], 44.0, 285.0),
+            (trunk[2], -18.0, 315.0),
+            (trunk[2], 18.0, 315.0),
+            (trunk[3], -14.0, 390.0),
+            (trunk[3], 14.0, 390.0),
+            (left_arc[3], -38.0, 475.0),
+            (right_arc[3], 38.0, 475.0),
+        ] {
+            let (mn1, ms1, mv1) = pick_minor();
+            let (x1, y1) = polar(base_deg + angle_off * 0.85, rad_mid);
+            let n1 = add(&mut nodes, mn1, ms1, mv1, x1, y1, false, false, sector);
+            links.push((base_node, n1));
+
+            let (mn2, ms2, mv2) = pick_minor();
+            let (x2, y2) = polar(base_deg + angle_off * 1.12, rad_mid + 38.0);
+            let n2 = add(&mut nodes, mn2, ms2, mv2, x2, y2, false, false, sector);
+            links.push((n1, n2));
+
+            let (mn3, ms3, mv3) = pick_minor();
+            let (x3, y3) = polar(base_deg + angle_off * 0.72, rad_mid + 44.0);
+            let n3 = add(&mut nodes, mn3, ms3, mv3, x3, y3, false, false, sector);
+            links.push((n1, n3));
+
+            let (nn, ns, nv) = pick_notable();
+            let (xn, yn) = polar(base_deg + angle_off * 0.94, rad_mid + 82.0);
+            let nb = add(&mut nodes, nn, ns, nv, xn, yn, true, false, sector);
+            links.push((n2, nb));
+            links.push((n3, nb));
+        }
+
+        // 4) 3 Outer Ring Path nodes + 3 Keystones per wing
+        let (kn0, ks0, kv0) = keystone_pool[0];
+        let (kx0, ky0) = polar(base_deg, 555.0);
+        let k0 = add(&mut nodes, kn0, ks0, kv0, kx0, ky0, true, true, sector);
+        links.push((trunk[4], k0));
+        links.push((left_arc[4], k0));
+        links.push((right_arc[4], k0));
+
+        let (kn1, ks1, kv1) = keystone_pool[1];
+        let (kx1, ky1) = polar(base_deg - 42.0, 560.0);
+        let k1 = add(&mut nodes, kn1, ks1, kv1, kx1, ky1, true, true, sector);
+        links.push((left_arc[4], k1));
+
+        let (kn2, ks2, kv2) = keystone_pool[2];
+        let (kx2, ky2) = polar(base_deg + 42.0, 560.0);
+        let k2 = add(&mut nodes, kn2, ks2, kv2, kx2, ky2, true, true, sector);
+        links.push((right_arc[4], k2));
+
+        // 5) Rim connector nodes bridging flanks inside the wing
+        let (rn1, rs1, rv1) = pick_minor();
+        let (rx1, ry1) = polar(base_deg - 24.0, 550.0);
+        let rim1 = add(&mut nodes, rn1, rs1, rv1, rx1, ry1, false, false, sector);
+        links.push((k0, rim1));
+        links.push((k1, rim1));
+
+        let (rn2, rs2, rv2) = pick_minor();
+        let (rx2, ry2) = polar(base_deg + 24.0, 550.0);
+        let rim2 = add(&mut nodes, rn2, rs2, rv2, rx2, ry2, false, false, sector);
+        links.push((k0, rim2));
+        links.push((k2, rim2));
+
+        (left_arc[1], right_arc[1], k1, k2)
+    };
+
+    // Angles in screen coordinates (0=East, +90=South, -90=North):
+    // Strength: North-West (-150 deg)
+    // Agility:  North-East (-30 deg)
+    // Intelligence: South (+90 deg)
+    let (str_l, str_r, str_k_l, str_k_r) = build_wing(Sector::Strength, -150.0);
+    let (agi_l, agi_r, agi_k_l, agi_k_r) = build_wing(Sector::Agility, -30.0);
+    let (int_l, int_r, int_k_l, int_k_r) = build_wing(Sector::Intelligence, 90.0);
+
+    // Hybrid bridges linking the 3 sectors into a single grand web:
+    // STR <-> AGI (North bridge around -90 deg)
+    let (nx, ny) = polar(-90.0, 215.0);
+    let n_bridge = add(
+        &mut nodes,
+        "Slayer's Instinct",
+        Stat::CritMult,
+        0.30,
+        nx,
+        ny,
+        true,
+        false,
+        Sector::Hybrid,
+    );
+    links.push((str_r, n_bridge));
+    links.push((agi_l, n_bridge));
+
+    let (nx2, ny2) = polar(-90.0, 540.0);
+    let n_outer = add(
+        &mut nodes,
+        "Berserker Frenzy",
+        Stat::DoubleHit,
+        0.12,
+        nx2,
+        ny2,
+        true,
+        false,
+        Sector::Hybrid,
+    );
+    links.push((str_k_r, n_outer));
+    links.push((agi_k_l, n_outer));
+
+    // AGI <-> INT (South-East bridge around +30 deg)
+    let (ex, ey) = polar(30.0, 215.0);
+    let e_bridge = add(
+        &mut nodes,
+        "Spellblade Poise",
+        Stat::Haste,
+        0.10,
+        ex,
+        ey,
+        true,
+        false,
+        Sector::Hybrid,
+    );
+    links.push((agi_r, e_bridge));
+    links.push((int_l, e_bridge));
+
+    let (ex2, ey2) = polar(30.0, 540.0);
+    let e_outer = add(
+        &mut nodes,
+        "Astral Precision",
+        Stat::Crit,
+        0.07,
+        ex2,
+        ey2,
+        true,
+        false,
+        Sector::Hybrid,
+    );
+    links.push((agi_k_r, e_outer));
+    links.push((int_k_l, e_outer));
+
+    // INT <-> STR (South-West bridge around +150 deg)
+    let (wx, wy) = polar(150.0, 215.0);
+    let w_bridge = add(
+        &mut nodes,
+        "Templar Resolve",
+        Stat::HolyAmp,
+        0.20,
+        wx,
+        wy,
+        true,
+        false,
+        Sector::Hybrid,
+    );
+    links.push((int_r, w_bridge));
+    links.push((str_l, w_bridge));
+
+    let (wx2, wy2) = polar(150.0, 540.0);
+    let w_outer = add(
+        &mut nodes,
+        "Inquisitor's Zeal",
+        Stat::SpellAmp,
+        0.22,
+        wx2,
+        wy2,
+        true,
+        false,
+        Sector::Hybrid,
+    );
+    links.push((int_k_r, w_outer));
+    links.push((str_k_l, w_outer));
+
+    Graph { nodes, links }
 }
 
-/// Node 0 is the start, taken for free.
-pub(super) static NODES: &[Node] = &[
-    // 0
-    n("Origin", Stat::Might, 0.0, 180.0, 185.0),
-    // Power, straight up. 1-5
-    n("Might", Stat::Might, 0.06, 180.0, 140.0),
-    n("Keen Eye", Stat::Crit, 0.03, 180.0, 100.0),
-    n("Might", Stat::Might, 0.06, 180.0, 62.0),
-    n("Expanse", Stat::Area, 0.08, 180.0, 26.0),
-    big("Arcane Supremacy", Stat::Might, 0.20, 238.0, 22.0),
-    // Haste, down and right. 6-10
-    n("Quickening", Stat::Haste, 0.05, 218.0, 207.0),
-    n("Fleet Foot", Stat::Speed, 0.04, 253.0, 227.0),
-    n("Quickening", Stat::Haste, 0.05, 287.0, 247.0),
-    n("Magpie", Stat::Magnet, 0.20, 320.0, 266.0),
-    big("Time Warp", Stat::Haste, 0.15, 332.0, 322.0),
-    // Defence, down and left. 11-15
-    n("Fortitude", Stat::MaxHp, 0.08, 142.0, 207.0),
-    n("Stoneskin", Stat::Armor, 1.0, 107.0, 227.0),
-    n("Renewal", Stat::Regen, 0.5, 73.0, 247.0),
-    n("Fortitude", Stat::MaxHp, 0.08, 40.0, 266.0),
-    big("Bulwark of Kings", Stat::Armor, 4.0, 28.0, 322.0),
-    // Bridges between the branches. 16-18
-    n("Precision", Stat::Crit, 0.04, 262.0, 118.0),
-    n("Insight", Stat::Growth, 0.10, 180.0, 300.0),
-    n("Reach", Stat::Area, 0.08, 98.0, 118.0),
-];
+static GRAPH: LazyLock<Graph> = LazyLock::new(build_graph);
 
-/// Every connection, both ways.
-pub(super) static LINKS: &[(usize, usize)] = &[
-    (0, 1),
-    (1, 2),
-    (2, 3),
-    (3, 4),
-    (4, 5),
-    (0, 6),
-    (6, 7),
-    (7, 8),
-    (8, 9),
-    (9, 10),
-    (0, 11),
-    (11, 12),
-    (12, 13),
-    (13, 14),
-    (14, 15),
-    (2, 16),
-    (16, 8),
-    (8, 17),
-    (17, 13),
-    (13, 18),
-    (18, 2),
-];
+pub(super) static NODES: LazyLock<Vec<NodeDef>> = LazyLock::new(|| GRAPH.nodes.clone());
+pub(super) static LINKS: LazyLock<Vec<(usize, usize)>> = LazyLock::new(|| GRAPH.links.clone());
 
 impl Run {
-    pub(super) fn has_node(&self, i: usize) -> bool {
-        i == 0 || self.tree & (1 << i) != 0
+    pub fn has_node(&self, i: usize) -> bool {
+        if i == 0 {
+            return true;
+        }
+        if i >= NODES.len() || i >= 256 {
+            return false;
+        }
+        (self.tree[i / 64] & (1u64 << (i % 64))) != 0
     }
 
-    /// Takeable: not taken, and touching a taken node.
-    pub(super) fn can_take(&self, i: usize) -> bool {
-        !self.has_node(i)
-            && LINKS.iter().any(|&(a, b)| {
-                (a == i && self.has_node(b)) || (b == i && self.has_node(a))
-            })
+    pub fn can_take(&self, i: usize) -> bool {
+        if i == 0 || i >= NODES.len() || i >= 256 || self.has_node(i) {
+            return false;
+        }
+        LINKS.iter().any(|&(a, b)| {
+            (a == i && self.has_node(b)) || (b == i && self.has_node(a))
+        })
     }
 
-    pub(super) fn take_node(&mut self, i: usize) -> bool {
+    /// Take node `i`, spending one passive point and raising HP proportionally if max_hp grew.
+    pub fn take_node(&mut self, i: usize) -> bool {
         if self.points == 0 || !self.can_take(i) {
             return false;
         }
+        let old_max = self.stats().max_hp;
+        self.tree[i / 64] |= 1u64 << (i % 64);
         self.points -= 1;
-        self.tree |= 1 << i;
+        let new_max = self.stats().max_hp;
+        if new_max > old_max {
+            self.hp = (self.hp + (new_max - old_max)).min(new_max);
+        }
         self.version += 1;
         true
+    }
+}
+
+// ---- Separate Skill Tree Window UI (`Phase::SkillTree`) ----
+
+#[derive(Resource)]
+pub(super) struct SkillTreeState {
+    pub pan: Vec2,
+    pub zoom: f32,
+    dragging: bool,
+    moved: f32,
+    last_cursor: Vec2,
+    last_version: u32,
+    last_open: bool,
+}
+
+impl Default for SkillTreeState {
+    fn default() -> Self {
+        Self {
+            pan: Vec2::ZERO,
+            zoom: 0.76,
+            dragging: false,
+            moved: 0.0,
+            last_cursor: Vec2::ZERO,
+            last_version: u32::MAX,
+            last_open: false,
+        }
+    }
+}
+
+#[derive(Component)]
+pub(super) struct SkillTreeRoot;
+
+#[derive(Component)]
+pub(super) struct SkillTreeHeader;
+
+#[derive(Component)]
+pub(super) struct SkillTreeCanvas;
+
+#[derive(Component)]
+pub(super) struct TreeNodeBtn(pub usize);
+
+#[derive(Component)]
+pub(super) enum TreeUiBtn {
+    Close,
+    ResetView,
+}
+
+pub(super) fn setup_skill_tree(mut commands: Commands) {
+    commands
+        .spawn((
+            SkillTreeRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Stretch,
+                display: Display::None,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.03, 0.035, 0.055, 0.95)),
+            GlobalZIndex(520),
+            Interaction::None,
+        ))
+        .with_children(|root| {
+            // Top bar (populated cleanly once HudFont is ready)
+            root.spawn((
+                SkillTreeHeader,
+                Node {
+                    width: Val::Percent(100.0),
+                    height: Val::Px(50.0),
+                    padding: UiRect::axes(Val::Px(18.0), Val::Px(8.0)),
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    border: UiRect::bottom(Val::Px(2.0)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.06, 0.065, 0.10, 0.98)),
+                BorderColor::all(Color::srgb(0.45, 0.36, 0.14)),
+            ));
+
+            // Viewport holding the pannable, zoomable canvas
+            root.spawn((
+                Node {
+                    width: Val::Percent(100.0),
+                    flex_grow: 1.0,
+                    flex_basis: Val::Px(0.0),
+                    min_height: Val::Px(0.0),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.02, 0.025, 0.04, 0.96)),
+            ))
+            .with_children(|vp| {
+                vp.spawn((
+                    SkillTreeCanvas,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Percent(50.0),
+                        top: Val::Percent(50.0),
+                        margin: UiRect {
+                            left: Val::Px(-CENTER),
+                            top: Val::Px(-CENTER),
+                            ..default()
+                        },
+                        width: Val::Px(TREE_SIZE),
+                        height: Val::Px(TREE_SIZE),
+                        ..default()
+                    },
+                ));
+            });
+        });
+}
+
+pub(super) fn skill_tree_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    phase: Res<State<Phase>>,
+    mut next: ResMut<NextState<Phase>>,
+) {
+    if keys.just_pressed(KeyCode::KeyP) || keys.just_pressed(KeyCode::KeyK) {
+        match *phase.get() {
+            Phase::Playing | Phase::Character | Phase::Merchant | Phase::GemVendor | Phase::Stash => {
+                next.set(Phase::SkillTree);
+            }
+            Phase::SkillTree => next.set(Phase::Playing),
+            _ => {}
+        }
+    } else if keys.just_pressed(KeyCode::Escape) && *phase.get() == Phase::SkillTree {
+        next.set(Phase::Playing);
+    }
+}
+
+pub(super) fn skill_tree_input(
+    phase: Res<State<Phase>>,
+    mut next: ResMut<NextState<Phase>>,
+    mut state: ResMut<SkillTreeState>,
+    mut run: ResMut<Run>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    mut wheel: MessageReader<MouseWheel>,
+    windows: Query<&Window>,
+    ui_btns: Query<(&Interaction, &TreeUiBtn), Changed<Interaction>>,
+    node_btns: Query<(&Interaction, &TreeNodeBtn), Changed<Interaction>>,
+    mut canvas_q: Query<(&mut UiTransform, &mut Node), With<SkillTreeCanvas>>,
+) {
+    let open = *phase.get() == Phase::SkillTree;
+    if !open {
+        state.dragging = false;
+        state.last_open = false;
+        wheel.clear();
+        return;
+    }
+
+    for (inter, btn) in &ui_btns {
+        if *inter == Interaction::Pressed {
+            match btn {
+                TreeUiBtn::Close => next.set(Phase::Playing),
+                TreeUiBtn::ResetView => {
+                    state.pan = Vec2::ZERO;
+                    state.zoom = 0.76;
+                }
+            }
+        }
+    }
+
+    for ev in wheel.read() {
+        let delta = if ev.y > 0.0 { 1.1 } else { 0.9 };
+        state.zoom = (state.zoom * delta).clamp(0.45, 1.65);
+    }
+
+    if let Ok(win) = windows.single() {
+        if let Some(cursor) = win.cursor_position() {
+            if mouse.just_pressed(MouseButton::Left) {
+                state.dragging = true;
+                state.moved = 0.0;
+                state.last_cursor = cursor;
+            } else if mouse.pressed(MouseButton::Left) && state.dragging {
+                let d = cursor - state.last_cursor;
+                state.moved += d.length();
+                state.pan = (state.pan + d).clamp(Vec2::splat(-750.0), Vec2::splat(750.0));
+                state.last_cursor = cursor;
+            }
+        }
+    }
+    if mouse.just_released(MouseButton::Left) {
+        state.dragging = false;
+    }
+
+    if state.moved < 8.0 {
+        for (inter, btn) in &node_btns {
+            if *inter == Interaction::Pressed {
+                let _ = run.take_node(btn.0);
+            }
+        }
+    }
+
+    if let Ok((mut tf, _)) = canvas_q.single_mut() {
+        tf.translation = Val2::px(state.pan.x, state.pan.y);
+        tf.scale = Vec2::splat(state.zoom);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn build_skill_tree(
+    mut commands: Commands,
+    phase: Res<State<Phase>>,
+    run: Res<Run>,
+    font: Option<Res<hud::HudFont>>,
+    mut state: ResMut<SkillTreeState>,
+    mut root_q: Query<&mut Node, With<SkillTreeRoot>>,
+    header_q: Query<Entity, (With<SkillTreeHeader>, Without<SkillTreeCanvas>)>,
+    canvas_q: Query<Entity, (With<SkillTreeCanvas>, Without<SkillTreeHeader>)>,
+    children_q: Query<&Children>,
+) {
+    let open = *phase.get() == Phase::SkillTree;
+    if let Ok(mut rn) = root_q.single_mut() {
+        rn.display = if open { Display::Flex } else { Display::None };
+    }
+    if !open {
+        state.last_open = false;
+        return;
+    }
+    let Some(font) = font else {
+        return;
+    };
+    if state.last_open && state.last_version == run.version {
+        return;
+    }
+    state.last_open = true;
+    state.last_version = run.version;
+
+    let font = font.0.clone();
+
+    if let Ok(hdr) = header_q.single() {
+        if let Ok(kids) = children_q.get(hdr) {
+            for c in kids.iter() {
+                commands.entity(c).despawn();
+            }
+        }
+        commands.entity(hdr).with_children(|bar| {
+            bar.spawn((
+                Text::new(format!("PASSIVE SKILL TREE   •   {} Points Available", run.points)),
+                TextFont {
+                    font: font.clone(),
+                    font_size: 18.5,
+                    ..default()
+                },
+                TextColor(Color::srgb(1.0, 0.84, 0.25)),
+            ));
+            bar.spawn((
+                Text::new("Drag: Pan  •  Scroll: Zoom  •  Red: STR   Green: AGI   Blue: INT"),
+                TextFont {
+                    font: font.clone(),
+                    font_size: 12.5,
+                    ..default()
+                },
+                TextColor(Color::srgb(0.75, 0.78, 0.84)),
+            ));
+            bar.spawn(Node {
+                column_gap: Val::Px(10.0),
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|right| {
+                right
+                    .spawn((
+                        Button,
+                        TreeUiBtn::ResetView,
+                        Node {
+                            padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
+                            border: UiRect::all(Val::Px(1.5)),
+                            border_radius: BorderRadius::all(Val::Px(4.0)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(0.14, 0.18, 0.28)),
+                        BorderColor::all(Color::srgb(0.55, 0.62, 0.82)),
+                    ))
+                    .with_child((
+                        Text::new("Center"),
+                        TextFont {
+                            font: font.clone(),
+                            font_size: 13.0,
+                            ..default()
+                        },
+                        TextColor(Color::WHITE),
+                    ));
+                right
+                    .spawn((
+                        Button,
+                        TreeUiBtn::Close,
+                        Node {
+                            padding: UiRect::axes(Val::Px(12.0), Val::Px(5.0)),
+                            border: UiRect::all(Val::Px(1.5)),
+                            border_radius: BorderRadius::all(Val::Px(4.0)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(0.32, 0.10, 0.10)),
+                        BorderColor::all(Color::srgb(0.85, 0.35, 0.35)),
+                    ))
+                    .with_child((
+                        Text::new("Close (P)"),
+                        TextFont {
+                            font: font.clone(),
+                            font_size: 13.0,
+                            ..default()
+                        },
+                        TextColor(Color::WHITE),
+                    ));
+            });
+        });
+    }
+
+    let Ok(canvas) = canvas_q.single() else {
+        return;
+    };
+    if let Ok(kids) = children_q.get(canvas) {
+        for c in kids.iter() {
+            commands.entity(c).despawn();
+        }
+    }
+
+    commands.entity(canvas).with_children(|parent| {
+        // Links layer first so nodes sit on top cleanly
+        for &(a, b) in LINKS.iter() {
+            let (na, nb) = (&NODES[a], &NODES[b]);
+            let d = Vec2::new(nb.x - na.x, nb.y - na.y);
+            let len = d.length();
+            let mid = Vec2::new((na.x + nb.x) * 0.5, (na.y + nb.y) * 0.5);
+            let both_taken = run.has_node(a) && run.has_node(b);
+            let edge_available = (run.has_node(a) && run.can_take(b))
+                || (run.has_node(b) && run.can_take(a));
+            let col = if both_taken {
+                Color::srgb(1.0, 0.84, 0.25)
+            } else if edge_available {
+                Color::srgb(0.65, 0.68, 0.78)
+            } else {
+                Color::srgba(0.26, 0.28, 0.36, 0.75)
+            };
+            let thickness = if both_taken { 3.5 } else { 2.0 };
+            parent.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(mid.x - len * 0.5),
+                    top: Val::Px(mid.y - thickness * 0.5),
+                    width: Val::Px(len),
+                    height: Val::Px(thickness),
+                    ..default()
+                },
+                UiTransform {
+                    rotation: Rot2::radians(d.y.atan2(d.x)),
+                    ..default()
+                },
+                BackgroundColor(col),
+            ));
+        }
+
+        // Points HUD pill floating at top-left of canvas view is separate; put an anchor label near center
+        parent.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(CENTER - 95.0),
+                top: Val::Px(CENTER - 52.0),
+                width: Val::Px(190.0),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            Text::new(format!("{} Points Available", run.points)),
+            TextFont {
+                font: font.clone(),
+                font_size: 13.5,
+                ..default()
+            },
+            TextColor(if run.points > 0 {
+                Color::srgb(0.35, 1.0, 0.45)
+            } else {
+                Color::srgb(0.70, 0.70, 0.75)
+            }),
+            TextLayout::new(Justify::Center, LineBreak::NoWrap),
+        ));
+
+        // Nodes
+        for (i, n) in NODES.iter().enumerate() {
+            let taken = run.has_node(i);
+            let avail = run.can_take(i);
+            let size = if n.keystone {
+                34.0
+            } else if n.notable {
+                26.0
+            } else {
+                18.0
+            };
+            let sc = n.sector.color();
+            let (bg, border) = if taken {
+                (Color::srgb(0.24, 0.20, 0.06), Color::srgb(1.0, 0.85, 0.25))
+            } else if avail {
+                (Color::srgb(0.10, 0.14, 0.22), sc)
+            } else {
+                (Color::srgb(0.06, 0.07, 0.10), sc.with_alpha(0.35))
+            };
+            parent
+                .spawn((
+                    Button,
+                    TreeNodeBtn(i),
+                    hud::TipFor::Node(i),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(n.x - size * 0.5),
+                        top: Val::Px(n.y - size * 0.5),
+                        width: Val::Px(size),
+                        height: Val::Px(size),
+                        border: UiRect::all(Val::Px(if n.keystone || taken { 2.5 } else { 1.5 })),
+                        border_radius: BorderRadius::all(Val::Px(if n.keystone { 6.0 } else { size * 0.5 })),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    BackgroundColor(bg),
+                    BorderColor::all(border),
+                ))
+                .with_children(|b| {
+                    if n.keystone || n.notable || i == 0 {
+                        let glyph = if i == 0 {
+                            "O"
+                        } else if n.keystone {
+                            "K"
+                        } else {
+                            "+"
+                        };
+                        b.spawn((
+                            Text::new(glyph),
+                            TextFont {
+                                font: font.clone(),
+                                font_size: if n.keystone { 13.0 } else { 11.0 },
+                                ..default()
+                            },
+                            TextColor(if taken {
+                                Color::srgb(1.0, 0.88, 0.35)
+                            } else {
+                                sc
+                            }),
+                        ));
+                    }
+                });
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{HashSet, VecDeque};
+
+    #[test]
+    fn tree_has_180_plus_connected_nodes_within_bitset() {
+        assert!(NODES.len() >= 175, "expected >= 175 nodes, got {}", NODES.len());
+        assert!(NODES.len() <= 255, "exceeded 256-bit bitset");
+
+        let mut seen = HashSet::new();
+        let mut q = VecDeque::new();
+        seen.insert(0usize);
+        q.push_back(0usize);
+        while let Some(u) = q.pop_front() {
+            for &(a, b) in LINKS.iter() {
+                let nb = if a == u {
+                    Some(b)
+                } else if b == u {
+                    Some(a)
+                } else {
+                    None
+                };
+                if let Some(v) = nb {
+                    if seen.insert(v) {
+                        q.push_back(v);
+                    }
+                }
+            }
+        }
+        assert_eq!(seen.len(), NODES.len(), "some nodes are unreachable from Origin");
+    }
+
+    #[test]
+    fn high_index_bitset_allocates_above_64() {
+        let mut run = Run::default();
+        run.points = 200;
+        let idx = 100.min(NODES.len() - 1);
+        // Walk shortest path to idx by greedily taking all reachable until idx is taken.
+        for _ in 0..NODES.len() {
+            if run.has_node(idx) {
+                break;
+            }
+            let next = (1..NODES.len()).find(|&i| run.can_take(i)).unwrap();
+            assert!(run.take_node(next));
+        }
+        assert!(run.has_node(idx));
     }
 }

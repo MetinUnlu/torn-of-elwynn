@@ -1,33 +1,57 @@
-//! Local mod: the character screen, on I. Worn gear and the skill slots on the left, the bag and
-//! the hero's numbers in the middle, the passive tree on the right. The run waits while it is up.
+//! Local mod: Separate Aesthetic Inventory & Live 3D Paperdoll (`I` / `Tab`),
+//! featuring a centered rotating 3D Character Preview (`DressUpPreview`),
+//! flanked gear slots, STR/AGI/INT & combat summary, active skills with linked Support Gem sockets,
+//! and a 24-slot bag.
 
 use bevy::prelude::*;
 
-use super::data::{self, Stat};
-use super::hud::{self, HudFont, SpellIcon, TipFor, UiArt};
-use super::items::{self, ItemKind, Slot, BAG_SLOTS, SKILL_SLOTS};
-use super::tree::{LINKS, NODES};
+use super::cards::RARE;
+use super::data;
+use super::gems;
+use super::hud::{self, TipFor};
+use super::items::{ItemKind, Slot, BAG_SLOTS, SKILL_SLOTS};
+use super::wardrobe;
 use super::{Phase, Run};
+use crate::portrait::{DressUpPreview, PortraitImages, PortraitSource};
 
-const EDGE: Color = Color::srgb(0.55, 0.45, 0.25);
-const EMPTY_EDGE: Color = Color::srgb(0.28, 0.24, 0.18);
-const PANEL: Color = Color::srgba(0.07, 0.045, 0.03, 0.97);
-const WELL: Color = Color::srgba(0.0, 0.0, 0.0, 0.55);
-const GREEN: Color = Color::srgb(0.12, 1.0, 0.0);
-const TREE_SIZE: f32 = 360.0;
+const GOLD: Color = hud::GOLD_TONE;
+
+fn unpack_color(rgb: u32) -> Color {
+    Color::srgb(
+        ((rgb >> 16) & 0xff) as f32 / 255.0,
+        ((rgb >> 8) & 0xff) as f32 / 255.0,
+        (rgb & 0xff) as f32 / 255.0,
+    )
+}
 
 #[derive(Component)]
 pub(super) struct SheetRoot;
+
 #[derive(Component)]
 pub(super) struct SheetBody;
 
-/// What a click on the screen acts on.
+#[derive(Component)]
+struct NoticeText;
+
 #[derive(Component, Clone, Copy)]
 pub(super) enum SheetSlot {
     Gear(usize),
-    Skill(usize),
+    SelectSkill(usize),
+    Socket(usize, usize),
     Bag(usize),
-    Node(usize),
+    RotateYaw(f32),
+    OpenTree,
+    Close,
+}
+
+#[derive(Resource, Default)]
+pub(super) struct SheetState {
+    last_version: u32,
+    last_open: bool,
+    last_selected: usize,
+    last_gold: u32,
+    notice: String,
+    dirty: bool,
 }
 
 pub(super) fn setup_sheet(mut commands: Commands) {
@@ -38,52 +62,81 @@ pub(super) fn setup_sheet(mut commands: Commands) {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
-                row_gap: Val::Px(8.0),
                 display: Display::None,
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
-            GlobalZIndex(425),
-            Visibility::Hidden,
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.72)),
+            GlobalZIndex(500),
+            Interaction::None,
         ))
         .with_children(|root| {
             root.spawn((
                 SheetBody,
                 Node {
+                    width: Val::Px(960.0),
+                    max_width: Val::Percent(96.0),
+                    max_height: Val::Percent(92.0),
+                    padding: UiRect::all(Val::Px(18.0)),
                     flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    row_gap: Val::Px(8.0),
+                    row_gap: Val::Px(12.0),
+                    border: UiRect::all(Val::Px(2.0)),
+                    border_radius: BorderRadius::all(Val::Px(8.0)),
                     ..default()
                 },
+                BackgroundColor(Color::srgba(0.055, 0.06, 0.095, 0.97)),
+                BorderColor::all(Color::srgb(0.55, 0.44, 0.18)),
             ));
         });
 }
 
-/// I (or Tab) opens and closes the screen; Esc closes it too.
 pub(super) fn sheet_keys(
     keys: Res<ButtonInput<KeyCode>>,
     phase: Res<State<Phase>>,
     mut next: ResMut<NextState<Phase>>,
+    mut state: ResMut<SheetState>,
 ) {
-    let toggle = keys.just_pressed(KeyCode::KeyI) || keys.just_pressed(KeyCode::Tab);
-    match phase.get() {
-        Phase::Playing if toggle => next.set(Phase::Character),
-        Phase::Character if toggle || keys.just_pressed(KeyCode::Escape) => {
-            next.set(Phase::Playing);
+    if keys.just_pressed(KeyCode::KeyI) || keys.just_pressed(KeyCode::Tab) {
+        match *phase.get() {
+            Phase::Playing | Phase::SkillTree | Phase::Merchant | Phase::GemVendor | Phase::Stash => {
+                state.notice.clear();
+                state.dirty = true;
+                next.set(Phase::Character);
+            }
+            Phase::Character => next.set(Phase::Playing),
+            _ => {}
         }
-        _ => {}
+    } else if keys.just_pressed(KeyCode::Escape) && *phase.get() == Phase::Character {
+        next.set(Phase::Playing);
     }
 }
 
-/// Left click uses or takes off; right click on the bag sells.
+/// Syncs `DressUpPreview` with the hero's live equipped 3D gear while Inventory is open so the
+/// centered 3D Paperdoll renders equipped armor and weapons immediately.
+pub(super) fn sync_paperdoll_preview(
+    phase: Res<State<Phase>>,
+    run: Res<Run>,
+    mut preview: ResMut<DressUpPreview>,
+) {
+    if *phase.get() == Phase::Character {
+        let desired = wardrobe::build_dressup_look(run.class.id, run.race, run.sex, &run.inv.gear);
+        if preview.look != Some(desired) {
+            preview.look = Some(desired);
+        }
+    } else if preview.look.is_some() && !matches!(*phase.get(), Phase::Menu) {
+        preview.look = None;
+    }
+}
+
 pub(super) fn sheet_clicks(
     phase: Res<State<Phase>>,
-    mouse: Res<ButtonInput<MouseButton>>,
+    mut next: ResMut<NextState<Phase>>,
     mut run: ResMut<Run>,
-    slots: Query<(&Interaction, &SheetSlot)>,
+    mut state: ResMut<SheetState>,
+    mut preview: ResMut<DressUpPreview>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    q: Query<(&Interaction, &SheetSlot)>,
 ) {
     if *phase.get() != Phase::Character {
         return;
@@ -93,413 +146,830 @@ pub(super) fn sheet_clicks(
     if !left && !right {
         return;
     }
-    let Some((_, &slot)) = slots.iter().find(|(i, _)| **i != Interaction::None) else {
-        return;
-    };
-    let result: Result<Option<String>, &'static str> = match (slot, left) {
-        (SheetSlot::Bag(i), true) => run.equip_from_bag(i).map(|()| None),
-        (SheetSlot::Bag(i), false) => Ok(run.sell(i).map(|g| format!("Sold for {g} gold"))),
-        (SheetSlot::Gear(i), true) => run.unequip_gear(i).map(|()| None),
-        (SheetSlot::Skill(i), true) => run.unequip_skill(i).map(|()| None),
-        (SheetSlot::Node(i), true) => {
-            if run.take_node(i) {
-                Ok(Some(format!("{} taken", NODES[i].name)))
-            } else {
-                Err("")
-            }
+    for (inter, &slot) in &q {
+        if *inter != Interaction::Pressed && *inter != Interaction::Hovered {
+            continue;
         }
-        _ => Ok(None),
-    };
-    let msg = match result {
-        Ok(m) => m,
-        Err(e) if !e.is_empty() => Some(e.to_string()),
-        Err(_) => None,
-    };
-    if let Some(m) = msg {
-        run.banner = Some((m, 3.0));
-        run.version += 1;
+        match slot {
+            SheetSlot::Close if left && *inter == Interaction::Pressed => {
+                next.set(Phase::Playing);
+            }
+            SheetSlot::OpenTree if left && *inter == Interaction::Pressed => {
+                next.set(Phase::SkillTree);
+            }
+            SheetSlot::RotateYaw(delta) if left && *inter == Interaction::Pressed => {
+                preview.yaw += delta;
+            }
+            SheetSlot::Gear(i) if left && *inter == Interaction::Pressed => {
+                if let Err(msg) = run.unequip_gear(i) {
+                    state.notice = msg.into();
+                } else {
+                    state.notice.clear();
+                }
+                state.dirty = true;
+            }
+            SheetSlot::SelectSkill(i) => {
+                if right {
+                    if let Err(msg) = run.unequip_skill(i) {
+                        state.notice = msg.into();
+                    } else {
+                        state.notice.clear();
+                    }
+                    state.dirty = true;
+                } else if left && *inter == Interaction::Pressed {
+                    run.selected_skill = i;
+                    state.notice.clear();
+                    state.dirty = true;
+                }
+            }
+            SheetSlot::Socket(skill_idx, sock_idx) if left && *inter == Interaction::Pressed => {
+                if let Err(msg) = run.unsocket_support(skill_idx, sock_idx) {
+                    state.notice = msg.into();
+                } else {
+                    state.notice.clear();
+                }
+                state.dirty = true;
+            }
+            SheetSlot::Bag(i) => {
+                if right {
+                    if let Some(gold) = run.sell(i) {
+                        state.notice = format!("Sold for {gold} gold.");
+                        state.dirty = true;
+                    }
+                } else if left && *inter == Interaction::Pressed {
+                    if let Err(msg) = run.equip_from_bag(i) {
+                        state.notice = msg.into();
+                    } else {
+                        state.notice.clear();
+                    }
+                    state.dirty = true;
+                }
+            }
+            _ => {}
+        }
     }
 }
 
-/// Shown only on its phase, and rebuilt whenever the run's gear, skills or tree change.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn build_sheet(
     mut commands: Commands,
     phase: Res<State<Phase>>,
     run: Res<Run>,
-    font: Option<Res<HudFont>>,
+    portraits: Res<PortraitImages>,
     spells: Option<Res<crate::ui_action::Spells>>,
-    mut root: Query<(&mut Visibility, &mut Node), With<SheetRoot>>,
-    body: Query<Entity, With<SheetBody>>,
-    mut built: Local<Option<u32>>,
+    font: Option<Res<hud::HudFont>>,
+    mut state: ResMut<SheetState>,
+    mut root_q: Query<&mut Node, With<SheetRoot>>,
+    body_q: Query<Entity, With<SheetBody>>,
+    children_q: Query<&Children>,
 ) {
-    let on = *phase.get() == Phase::Character;
-    if let Ok((mut v, mut node)) = root.single_mut() {
-        let (want_v, want_d) = if on {
-            (Visibility::Inherited, Display::Flex)
-        } else {
-            (Visibility::Hidden, Display::None)
-        };
-        if *v != want_v {
-            *v = want_v;
-        }
-        if node.display != want_d {
-            node.display = want_d;
-        }
+    let open = *phase.get() == Phase::Character;
+    if let Ok(mut rn) = root_q.single_mut() {
+        rn.display = if open { Display::Flex } else { Display::None };
     }
-    if !on {
-        *built = None;
+    if !open {
+        state.last_open = false;
         return;
     }
-    if *built == Some(run.version) {
-        return;
-    }
-    let (Some(font), Ok(body)) = (font, body.single()) else {
+
+    let Some(font) = font else {
         return;
     };
-    *built = Some(run.version);
-    let f = &font.0;
+
+    let dressup_ready = portraits
+        .0
+        .get("dressup")
+        .is_some_and(|src| matches!(src, PortraitSource::Live(_)));
+
+    if state.last_open
+        && !state.dirty
+        && state.last_version == run.version
+        && state.last_selected == run.selected_skill
+        && state.last_gold == run.gold
+        && dressup_ready
+    {
+        return;
+    }
+    state.last_open = true;
+    state.dirty = false;
+    state.last_version = run.version;
+    state.last_selected = run.selected_skill;
+    state.last_gold = run.gold;
+
+    let Ok(body) = body_q.single() else { return };
+    if let Ok(kids) = children_q.get(body) {
+        for c in kids.iter() {
+            commands.entity(c).despawn();
+        }
+    }
+
+    let font = font.0.clone();
     let stats = run.stats();
-    commands.entity(body).despawn_related::<Children>();
-    commands.entity(body).with_children(|b| {
-        b.spawn((
-            Node {
-                flex_direction: FlexDirection::Row,
-                column_gap: Val::Px(24.0),
-                padding: UiRect::all(Val::Px(16.0)),
-                border: UiRect::all(Val::Px(2.0)),
-                border_radius: BorderRadius::all(Val::Px(6.0)),
-                ..default()
-            },
-            BackgroundColor(PANEL),
-            BorderColor::all(EDGE),
-        ))
-        .with_children(|panel| {
-            // --- Gear and skills. ---
-            panel
-                .spawn(column(250.0))
-                .with_children(|col| {
-                    col.spawn(hud::text_bundle(f, "Character", 22.0, hud::GOLD_TONE));
-                    col.spawn(hud::text_bundle(
-                        f,
-                        format!("Level {} {}", run.level, run.class.name),
-                        13.0,
-                        Color::WHITE,
-                    ));
-                    col.spawn(header(f, "Equipment"));
-                    col.spawn(Node {
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(6.0),
-                        ..default()
-                    })
-                    .with_children(|list| {
-                        for slot in Slot::ALL {
-                            let i = slot.index();
-                            let item = run.inv.gear[i].as_ref();
-                            list.spawn(Node {
-                                align_items: AlignItems::Center,
-                                column_gap: Val::Px(8.0),
-                                ..default()
-                            })
-                            .with_children(|row| {
-                                spawn_slot(row, SheetSlot::Gear(i), TipFor::Gear(i), 40.0, item);
-                                let (label, color) = match item {
-                                    Some(it) => (it.name.clone(), it.rarity.color()),
-                                    None => (slot.label().to_string(), hud::DIM_GREY),
-                                };
-                                row.spawn(hud::text_bundle(f, label, 12.0, color));
-                            });
-                        }
-                    });
-                    col.spawn(header(f, "Skills"));
-                    col.spawn(Node {
-                        flex_wrap: FlexWrap::Wrap,
-                        column_gap: Val::Px(6.0),
-                        row_gap: Val::Px(6.0),
-                        width: Val::Px(140.0),
-                        ..default()
-                    })
-                    .with_children(|grid| {
-                        for i in 0..SKILL_SLOTS {
-                            let item = run.inv.skills[i].as_ref();
-                            spawn_slot(grid, SheetSlot::Skill(i), TipFor::Skill(i), 40.0, item);
-                        }
-                    });
-                });
-
-            // --- Bag and numbers. ---
-            panel
-                .spawn(column(290.0))
-                .with_children(|col| {
-                    col.spawn(Node {
-                        justify_content: JustifyContent::SpaceBetween,
-                        width: Val::Percent(100.0),
-                        ..default()
-                    })
-                    .with_children(|row| {
-                        row.spawn(header(f, "Bag"));
-                        row.spawn(hud::text_bundle(
-                            f,
-                            format!("Gold {}", run.gold),
-                            14.0,
-                            hud::GOLD_TONE,
-                        ));
-                    });
-                    col.spawn(Node {
-                        flex_wrap: FlexWrap::Wrap,
-                        column_gap: Val::Px(4.0),
-                        row_gap: Val::Px(4.0),
-                        width: Val::Px(6.0 * 44.0 + 5.0 * 4.0),
-                        ..default()
-                    })
-                    .with_children(|grid| {
-                        for i in 0..BAG_SLOTS {
-                            let item = run.inv.bag.get(i).and_then(Option::as_ref);
-                            spawn_slot(grid, SheetSlot::Bag(i), TipFor::Bag(i), 44.0, item);
-                        }
-                    });
-                    col.spawn(header(f, "Stats"));
-                    for stat in items::ALL_STATS {
-                        col.spawn(hud::text_bundle(
-                            f,
-                            hud::stat_total(stat, &stats),
-                            12.0,
-                            Color::WHITE,
-                        ));
-                    }
-                });
-
-            // --- The passive tree. ---
-            panel
-                .spawn(column(TREE_SIZE))
-                .with_children(|col| {
-                    col.spawn(Node {
-                        justify_content: JustifyContent::SpaceBetween,
-                        width: Val::Percent(100.0),
-                        ..default()
-                    })
-                    .with_children(|row| {
-                        row.spawn(header(f, "Passive Tree"));
-                        let c = if run.points > 0 { GREEN } else { hud::DIM_GREY };
-                        row.spawn(hud::text_bundle(
-                            f,
-                            format!("Points: {}", run.points),
-                            14.0,
-                            c,
-                        ));
-                    });
-                    col.spawn((
-                        Node {
-                            width: Val::Px(TREE_SIZE),
-                            height: Val::Px(TREE_SIZE),
-                            border: UiRect::all(Val::Px(1.0)),
-                            border_radius: BorderRadius::all(Val::Px(4.0)),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.35)),
-                        BorderColor::all(EMPTY_EDGE),
-                    ))
-                    .with_children(|tree| spawn_tree(tree, &run));
-                });
-        });
-        // Footer: the last message, and how to use the screen.
-        if let Some((msg, _)) = &run.banner {
-            b.spawn(hud::centered_bundle(f, msg.clone(), 15.0, hud::GOLD_TONE));
-        }
-        b.spawn(hud::centered_bundle(
-            f,
-            "Click: use / take off      Right-click (bag): sell      I or Esc: close",
-            13.0,
-            hud::DIM_GREY,
-        ));
+    let dressup_handle = portraits.0.get("dressup").and_then(|s| match s {
+        PortraitSource::Live(h) => Some(h.clone()),
+        _ => None,
     });
-    let _ = spells;
-}
+    let class_col = unpack_color(run.class.color);
 
-fn column(width: f32) -> Node {
-    Node {
-        width: Val::Px(width),
-        flex_direction: FlexDirection::Column,
-        row_gap: Val::Px(8.0),
-        ..default()
-    }
-}
-
-fn header(f: &Handle<Font>, s: &'static str) -> impl Bundle {
-    hud::text_bundle(f, s, 15.0, hud::GOLD_TONE)
-}
-
-/// A square slot, empty or showing an item's icon framed in its quality colour.
-fn spawn_slot(
-    parent: &mut ChildSpawnerCommands,
-    slot: SheetSlot,
-    tip: TipFor,
-    size: f32,
-    item: Option<&items::Item>,
-) {
-    let edge = item.map_or(EMPTY_EDGE, |it| it.rarity.color());
-    parent
-        .spawn((
-            Button,
-            slot,
-            tip,
-            Node {
-                width: Val::Px(size),
-                height: Val::Px(size),
-                border: UiRect::all(Val::Px(2.0)),
-                padding: UiRect::all(Val::Px(1.0)),
+    commands.entity(body).with_children(|win| {
+        // Header row
+        win.spawn(Node {
+            width: Val::Percent(100.0),
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            padding: UiRect::bottom(Val::Px(6.0)),
+            border: UiRect::bottom(Val::Px(1.5)),
+            ..default()
+        })
+        .insert(BorderColor::all(Color::srgb(0.32, 0.26, 0.14)))
+        .with_children(|hdr| {
+            hdr.spawn(Node {
+                column_gap: Val::Px(14.0),
+                align_items: AlignItems::Baseline,
                 ..default()
-            },
-            BackgroundColor(WELL),
-            BorderColor::all(edge),
-        ))
-        .with_children(|s| {
-            let Some(it) = item else { return };
-            let fill = Node {
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                ..default()
-            };
-            match it.kind {
-                ItemKind::Gear(_) => {
-                    s.spawn((fill, ImageNode::default(), UiArt::crop(it.icon, [0.0, 1.0, 0.0, 1.0])));
-                }
-                ItemKind::Skill(_) => {
-                    if let Some(spell) = it.spell() {
-                        s.spawn((
-                            fill,
-                            ImageNode {
-                                color: Color::srgba(0.0, 0.0, 0.0, 0.6),
-                                ..default()
-                            },
-                            SpellIcon(spell),
-                        ));
-                    }
-                    if it.level > 1 {
-                        // The rank, bottom right.
-                        s.spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                right: Val::Px(2.0),
-                                bottom: Val::Px(0.0),
-                                ..default()
-                            },
-                            Text::new(it.level.to_string()),
-                            TextFont {
-                                font_size: 12.0,
-                                ..default()
-                            },
-                            TextColor(Color::WHITE),
-                            TextShadow {
-                                offset: Vec2::splat(1.0),
-                                color: Color::BLACK,
-                            },
-                        ));
-                    }
-                }
-            }
-        });
-}
-
-/// The buff a stat borrows its icon from.
-fn stat_spell(stat: Stat) -> u32 {
-    data::PASSIVES
-        .iter()
-        .find(|p| p.stat == stat)
-        .map_or(19740, |p| p.spell)
-}
-
-/// The tree: dotted paths first, the nodes over them.
-fn spawn_tree(tree: &mut ChildSpawnerCommands, run: &Run) {
-    for &(a, b) in LINKS {
-        let (pa, pb) = (NODES[a].at, NODES[b].at);
-        let (dx, dy) = (pb.0 - pa.0, pb.1 - pa.1);
-        let len = (dx * dx + dy * dy).sqrt();
-        let color = match (run.has_node(a), run.has_node(b)) {
-            (true, true) => hud::GOLD_TONE,
-            (true, false) | (false, true) => Color::srgba(0.85, 0.75, 0.45, 0.55),
-            _ => Color::srgba(0.55, 0.55, 0.55, 0.3),
-        };
-        let steps = (len / 7.0) as i32;
-        for k in 1..steps {
-            let t = k as f32 / steps as f32;
-            let (x, y) = (pa.0 + dx * t, pa.1 + dy * t);
-            tree.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(x - 1.5),
-                    top: Val::Px(y - 1.5),
-                    width: Val::Px(3.0),
-                    height: Val::Px(3.0),
-                    ..default()
-                },
-                BackgroundColor(color),
-            ));
-        }
-    }
-    for (i, node) in NODES.iter().enumerate() {
-        let size = if i == 0 {
-            22.0
-        } else if node.notable {
-            40.0
-        } else {
-            30.0
-        };
-        let taken = run.has_node(i);
-        let open = run.can_take(i) && run.points > 0;
-        let edge = if taken {
-            hud::GOLD_TONE
-        } else if open {
-            GREEN
-        } else {
-            EMPTY_EDGE
-        };
-        tree.spawn((
-            Button,
-            SheetSlot::Node(i),
-            TipFor::Node(i),
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(node.at.0 - size / 2.0),
-                top: Val::Px(node.at.1 - size / 2.0),
-                width: Val::Px(size),
-                height: Val::Px(size),
-                border: UiRect::all(Val::Px(if node.notable { 3.0 } else { 2.0 })),
-                border_radius: BorderRadius::all(Val::Percent(50.0)),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BackgroundColor(if i == 0 { hud::GOLD_TONE } else { WELL }),
-            BorderColor::all(edge),
-        ))
-        .with_children(|n| {
-            if i == 0 {
-                return;
-            }
-            n.spawn((
-                Node {
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    ..default()
-                },
-                ImageNode {
-                    color: Color::srgba(0.0, 0.0, 0.0, 0.6),
-                    ..default()
-                },
-                SpellIcon(stat_spell(node.stat)),
-            ));
-            if !taken {
-                // Not yet taken: dimmed, less so when it can be.
-                n.spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        width: Val::Percent(100.0),
-                        height: Val::Percent(100.0),
+            })
+            .with_children(|left| {
+                left.spawn((
+                    Text::new("INVENTORY & CHARACTER"),
+                    TextFont {
+                        font: font.clone(),
+                        font_size: 19.0,
                         ..default()
                     },
-                    BackgroundColor(Color::srgba(0.0, 0.0, 0.0, if open { 0.25 } else { 0.6 })),
+                    TextColor(GOLD),
                 ));
-            }
+                left.spawn((
+                    Text::new(format!(
+                        "Lv {} {}  •  {} Gold",
+                        run.level, run.class.name, run.gold
+                    )),
+                    TextFont {
+                        font: font.clone(),
+                        font_size: 13.0,
+                        ..default()
+                    },
+                    TextColor(class_col),
+                ));
+            });
+
+            hdr.spawn(Node {
+                column_gap: Val::Px(8.0),
+                ..default()
+            })
+            .with_children(|btns| {
+                btns.spawn((
+                    Button,
+                    SheetSlot::OpenTree,
+                    Node {
+                        padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
+                        border: UiRect::all(Val::Px(1.5)),
+                        border_radius: BorderRadius::all(Val::Px(4.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgb(0.14, 0.22, 0.16)),
+                    BorderColor::all(Color::srgb(0.45, 0.85, 0.55)),
+                ))
+                .with_child((
+                    Text::new(format!("Passive Tree (P) [{}]", run.points)),
+                    TextFont {
+                        font: font.clone(),
+                        font_size: 12.5,
+                        ..default()
+                    },
+                    TextColor(Color::WHITE),
+                ));
+
+                btns.spawn((
+                    Button,
+                    SheetSlot::Close,
+                    Node {
+                        padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
+                        border: UiRect::all(Val::Px(1.5)),
+                        border_radius: BorderRadius::all(Val::Px(4.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgb(0.32, 0.10, 0.10)),
+                    BorderColor::all(Color::srgb(0.85, 0.35, 0.35)),
+                ))
+                .with_child((
+                    Text::new("Close (I)"),
+                    TextFont {
+                        font: font.clone(),
+                        font_size: 12.5,
+                        ..default()
+                    },
+                    TextColor(Color::WHITE),
+                ));
+            });
         });
-    }
+
+        // Main two-column ARPG panel
+        win.spawn(Node {
+            width: Val::Percent(100.0),
+            column_gap: Val::Px(18.0),
+            align_items: AlignItems::FlexStart,
+            ..default()
+        })
+        .with_children(|cols| {
+            // LEFT WING: Paperdoll flanked by gear + STR/AGI/INT + Combat Stats
+            cols.spawn(Node {
+                width: Val::Px(430.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(10.0),
+                ..default()
+            })
+            .with_children(|left| {
+                // Paperdoll stage: Left column (Head, Chest, Hands) + Center 3D Model + Right column (Weapon, Feet, Ring)
+                left.spawn((
+                    Node {
+                        width: Val::Percent(100.0),
+                        padding: UiRect::all(Val::Px(10.0)),
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        border: UiRect::all(Val::Px(1.5)),
+                        border_radius: BorderRadius::all(Val::Px(6.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.035, 0.04, 0.065, 0.92)),
+                    BorderColor::all(Color::srgb(0.28, 0.24, 0.15)),
+                ))
+                .with_children(|doll| {
+                    let spawn_gear_slot = |col: &mut ChildSpawnerCommands<'_>, slot: Slot| {
+                        let i = slot.index();
+                        let worn = run.inv.gear.get(i).and_then(|o| o.as_ref());
+                        let (border, icon_path, label) = match worn {
+                            Some(it) => (it.rarity.color(), Some(it.icon), slot.label()),
+                            None => (Color::srgb(0.28, 0.30, 0.36), None, slot.label()),
+                        };
+                        col.spawn(Node {
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::Center,
+                            row_gap: Val::Px(3.0),
+                            ..default()
+                        })
+                        .with_children(|wrap| {
+                            let mut btn = wrap.spawn((
+                                Button,
+                                SheetSlot::Gear(i),
+                                TipFor::Gear(i),
+                                Node {
+                                    width: Val::Px(56.0),
+                                    height: Val::Px(56.0),
+                                    border: UiRect::all(Val::Px(2.0)),
+                                    border_radius: BorderRadius::all(Val::Px(4.0)),
+                                    justify_content: JustifyContent::Center,
+                                    align_items: AlignItems::Center,
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgba(0.08, 0.085, 0.12, 0.95)),
+                                BorderColor::all(border),
+                            ));
+                            if let Some(p) = icon_path {
+                                btn.with_child((
+                                    Node {
+                                        width: Val::Px(48.0),
+                                        height: Val::Px(48.0),
+                                        ..default()
+                                    },
+                                    ImageNode::default(),
+                                    hud::UiArt::crop(p, [0.0, 1.0, 0.0, 1.0]),
+                                ));
+                            } else {
+                                btn.with_child((
+                                    Text::new(slot.label()),
+                                    TextFont {
+                                        font: font.clone(),
+                                        font_size: 10.5,
+                                        ..default()
+                                    },
+                                    TextColor(Color::srgb(0.45, 0.48, 0.55)),
+                                ));
+                            }
+                            wrap.spawn((
+                                Text::new(label),
+                                TextFont {
+                                    font: font.clone(),
+                                    font_size: 10.0,
+                                    ..default()
+                                },
+                                TextColor(Color::srgb(0.68, 0.70, 0.76)),
+                            ));
+                        });
+                    };
+
+                    // Left gear column
+                    doll.spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(8.0),
+                        ..default()
+                    })
+                    .with_children(|c| {
+                        spawn_gear_slot(c, Slot::Head);
+                        spawn_gear_slot(c, Slot::Chest);
+                        spawn_gear_slot(c, Slot::Hands);
+                    });
+
+                    // Center 3D Character Portrait
+                    doll.spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        row_gap: Val::Px(4.0),
+                        ..default()
+                    })
+                    .with_children(|center| {
+                        let mut frame = center.spawn((
+                            Node {
+                                width: Val::Px(236.0),
+                                height: Val::Px(236.0),
+                                border: UiRect::all(Val::Px(1.5)),
+                                border_radius: BorderRadius::all(Val::Px(6.0)),
+                                justify_content: JustifyContent::Center,
+                                align_items: AlignItems::Center,
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(0.02, 0.025, 0.04, 0.95)),
+                            BorderColor::all(Color::srgb(0.40, 0.34, 0.20)),
+                        ));
+                        if let Some(handle) = dressup_handle.clone() {
+                            frame.with_child((
+                                Node {
+                                    width: Val::Px(228.0),
+                                    height: Val::Px(228.0),
+                                    ..default()
+                                },
+                                ImageNode::new(handle),
+                            ));
+                        } else {
+                            frame.with_child((
+                                Text::new("Loading Hero..."),
+                                TextFont {
+                                    font: font.clone(),
+                                    font_size: 12.0,
+                                    ..default()
+                                },
+                                TextColor(Color::srgb(0.6, 0.6, 0.65)),
+                            ));
+                        }
+
+                        // Yaw rotation buttons
+                        center
+                            .spawn(Node {
+                                column_gap: Val::Px(12.0),
+                                ..default()
+                            })
+                            .with_children(|rot| {
+                                for (lbl, delta) in [("< Rotate", -0.45f32), ("Rotate >", 0.45f32)]
+                                {
+                                    rot.spawn((
+                                        Button,
+                                        SheetSlot::RotateYaw(delta),
+                                        Node {
+                                            padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)),
+                                            border: UiRect::all(Val::Px(1.0)),
+                                            border_radius: BorderRadius::all(Val::Px(3.0)),
+                                            ..default()
+                                        },
+                                        BackgroundColor(Color::srgb(0.11, 0.12, 0.17)),
+                                        BorderColor::all(Color::srgb(0.35, 0.38, 0.48)),
+                                    ))
+                                    .with_child((
+                                        Text::new(lbl),
+                                        TextFont {
+                                            font: font.clone(),
+                                            font_size: 10.5,
+                                            ..default()
+                                        },
+                                        TextColor(Color::WHITE),
+                                    ));
+                                }
+                            });
+                    });
+
+                    // Right gear column
+                    doll.spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(8.0),
+                        ..default()
+                    })
+                    .with_children(|c| {
+                        spawn_gear_slot(c, Slot::Weapon);
+                        spawn_gear_slot(c, Slot::Feet);
+                        spawn_gear_slot(c, Slot::Ring);
+                    });
+                });
+
+                // STR / AGI / INT Pills + Combat Stat Block
+                left.spawn((
+                    Node {
+                        width: Val::Percent(100.0),
+                        padding: UiRect::all(Val::Px(10.0)),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(8.0),
+                        border: UiRect::all(Val::Px(1.5)),
+                        border_radius: BorderRadius::all(Val::Px(6.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.04, 0.045, 0.075, 0.92)),
+                    BorderColor::all(Color::srgb(0.25, 0.25, 0.34)),
+                ))
+                .with_children(|panel| {
+                    panel
+                        .spawn(Node {
+                            width: Val::Percent(100.0),
+                            justify_content: JustifyContent::SpaceBetween,
+                            column_gap: Val::Px(8.0),
+                            ..default()
+                        })
+                        .with_children(|attrs| {
+                            for (lbl, val, col) in [
+                                ("STR", stats.strength, Color::srgb(0.95, 0.42, 0.38)),
+                                ("AGI", stats.agility, Color::srgb(0.38, 0.92, 0.50)),
+                                ("INT", stats.intelligence, Color::srgb(0.42, 0.72, 1.0)),
+                            ] {
+                                attrs
+                                    .spawn((
+                                        Node {
+                                            flex_grow: 1.0,
+                                            padding: UiRect::axes(Val::Px(8.0), Val::Px(5.0)),
+                                            justify_content: JustifyContent::SpaceBetween,
+                                            border: UiRect::all(Val::Px(1.0)),
+                                            border_radius: BorderRadius::all(Val::Px(4.0)),
+                                            ..default()
+                                        },
+                                        BackgroundColor(Color::srgba(0.08, 0.09, 0.14, 0.95)),
+                                        BorderColor::all(col.with_alpha(0.6)),
+                                    ))
+                                    .with_children(|p| {
+                                        p.spawn((
+                                            Text::new(lbl),
+                                            TextFont {
+                                                font: font.clone(),
+                                                font_size: 12.5,
+                                                ..default()
+                                            },
+                                            TextColor(col),
+                                        ));
+                                        p.spawn((
+                                            Text::new(format!("{:.0}", val)),
+                                            TextFont {
+                                                font: font.clone(),
+                                                font_size: 13.0,
+                                                ..default()
+                                            },
+                                            TextColor(Color::WHITE),
+                                        ));
+                                    });
+                            }
+                        });
+
+                    // Compact 2-column combat stats
+                    let rows = [
+                        (
+                            format!("Max HP: {:.0}", stats.max_hp),
+                            format!("Flat Damage: +{:.0}", stats.damage),
+                        ),
+                        (
+                            format!("Armor: {:.1}", stats.armor),
+                            format!("Power / Spell: {}% / {}%", (stats.might * 100.0) as i32, (stats.spell_amp * 100.0) as i32),
+                        ),
+                        (
+                            format!("Haste: +{}%", (stats.haste * 100.0) as i32),
+                            format!("Crit: {}% (x{:.1})", (stats.crit * 100.0) as i32, stats.crit_mult),
+                        ),
+                        (
+                            format!("Reach / Area: {}% / {}%", (stats.reach * 100.0) as i32, (stats.area * 100.0) as i32),
+                            format!("Double Hit: {}%", (stats.double_hit * 100.0) as i32),
+                        ),
+                        (
+                            format!("Phys / Fire: {}% / {}%", (stats.phys_amp * 100.0) as i32, (stats.fire_amp * 100.0) as i32),
+                            format!("Frost / Shd: {}% / {}%", (stats.frost_amp * 100.0) as i32, (stats.shadow_amp * 100.0) as i32),
+                        ),
+                    ];
+                    for (a, b) in rows {
+                        panel
+                            .spawn(Node {
+                                width: Val::Percent(100.0),
+                                justify_content: JustifyContent::SpaceBetween,
+                                ..default()
+                            })
+                            .with_children(|r| {
+                                r.spawn((
+                                    Text::new(a),
+                                    TextFont {
+                                        font: font.clone(),
+                                        font_size: 11.5,
+                                        ..default()
+                                    },
+                                    TextColor(Color::srgb(0.84, 0.86, 0.90)),
+                                ));
+                                r.spawn((
+                                    Text::new(b),
+                                    TextFont {
+                                        font: font.clone(),
+                                        font_size: 11.5,
+                                        ..default()
+                                    },
+                                    TextColor(Color::srgb(0.84, 0.86, 0.90)),
+                                ));
+                            });
+                    }
+                });
+            });
+
+            // RIGHT WING: Active Skills + Linked Support Sockets, plus 24-Slot Bag
+            cols.spawn(Node {
+                flex_grow: 1.0,
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(10.0),
+                ..default()
+            })
+            .with_children(|right| {
+                // Active Skills + Support Gem Sockets
+                right.spawn((
+                    Node {
+                        width: Val::Percent(100.0),
+                        padding: UiRect::all(Val::Px(10.0)),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(8.0),
+                        border: UiRect::all(Val::Px(1.5)),
+                        border_radius: BorderRadius::all(Val::Px(6.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.04, 0.045, 0.075, 0.92)),
+                    BorderColor::all(Color::srgb(0.25, 0.30, 0.42)),
+                ))
+                .with_children(|sk_panel| {
+                    sk_panel.spawn((
+                        Text::new("ACTIVE SKILLS & LINKED SUPPORT GEMS  (Left-click skill to select socket target • Right-click skill to unequip)"),
+                        TextFont {
+                            font: font.clone(),
+                            font_size: 11.0,
+                            ..default()
+                        },
+                        TextColor(RARE),
+                    ));
+
+                    sk_panel
+                        .spawn(Node {
+                            width: Val::Percent(100.0),
+                            flex_wrap: FlexWrap::Wrap,
+                            column_gap: Val::Px(8.0),
+                            row_gap: Val::Px(8.0),
+                            ..default()
+                        })
+                        .with_children(|grid| {
+                            for i in 0..SKILL_SLOTS {
+                                let selected = run.selected_skill == i;
+                                let skill_item = run.inv.skills.get(i).and_then(|o| o.as_ref());
+                                let skill_def = skill_item.and_then(|it| match it.kind {
+                                    ItemKind::Skill(k) => Some((data::ability(k), it.level)),
+                                    _ => None,
+                                });
+                                let card_bg = if selected {
+                                    Color::srgba(0.14, 0.14, 0.24, 0.98)
+                                } else {
+                                    Color::srgba(0.07, 0.075, 0.11, 0.95)
+                                };
+                                let card_border = if selected {
+                                    GOLD
+                                } else {
+                                    Color::srgb(0.24, 0.26, 0.34)
+                                };
+                                grid.spawn((
+                                    Node {
+                                        width: Val::Px(150.0),
+                                        padding: UiRect::all(Val::Px(6.0)),
+                                        align_items: AlignItems::Center,
+                                        column_gap: Val::Px(6.0),
+                                        border: UiRect::all(Val::Px(if selected { 2.0 } else { 1.0 })),
+                                        border_radius: BorderRadius::all(Val::Px(4.0)),
+                                        ..default()
+                                    },
+                                    BackgroundColor(card_bg),
+                                    BorderColor::all(card_border),
+                                ))
+                                .with_children(|card| {
+                                    // Main skill icon button
+                                    let mut sk_btn = card.spawn((
+                                        Button,
+                                        SheetSlot::SelectSkill(i),
+                                        TipFor::Skill(i),
+                                        Node {
+                                            width: Val::Px(44.0),
+                                            height: Val::Px(44.0),
+                                            border: UiRect::all(Val::Px(1.5)),
+                                            border_radius: BorderRadius::all(Val::Px(4.0)),
+                                            justify_content: JustifyContent::Center,
+                                            align_items: AlignItems::Center,
+                                            ..default()
+                                        },
+                                        BackgroundColor(Color::srgba(0.04, 0.04, 0.07, 0.95)),
+                                        BorderColor::all(if skill_def.is_some() {
+                                            RARE
+                                        } else {
+                                            Color::srgb(0.22, 0.24, 0.30)
+                                        }),
+                                    ));
+                                    if let Some((def, _)) = skill_def {
+                                        sk_btn.with_child((
+                                            Node {
+                                                width: Val::Px(38.0),
+                                                height: Val::Px(38.0),
+                                                ..default()
+                                            },
+                                            ImageNode::default(),
+                                            hud::SpellIcon(def.spell),
+                                        ));
+                                    }
+
+                                    // 2 Linked Support Gem sockets
+                                    card.spawn(Node {
+                                        flex_direction: FlexDirection::Column,
+                                        row_gap: Val::Px(4.0),
+                                        ..default()
+                                    })
+                                    .with_children(|sc| {
+                                        let label = skill_def
+                                            .and_then(|(d, _)| {
+                                                spells
+                                                    .as_deref()
+                                                    .and_then(|sp| sp.catalog.get(d.spell))
+                                                    .map(|sd| sd.name.as_str())
+                                            })
+                                            .unwrap_or("Empty");
+                                        sc.spawn((
+                                            Text::new(label.chars().take(12).collect::<String>()),
+                                            TextFont {
+                                                font: font.clone(),
+                                                font_size: 10.0,
+                                                ..default()
+                                            },
+                                            TextColor(Color::srgb(0.85, 0.85, 0.90)),
+                                        ));
+                                        sc.spawn(Node {
+                                            column_gap: Val::Px(5.0),
+                                            ..default()
+                                        })
+                                        .with_children(|row| {
+                                            for s_idx in 0..2 {
+                                                let gem = run.inv.supports[i][s_idx];
+                                                let compat = gem.is_some_and(|g| {
+                                                    skill_def.is_some_and(|(d, _)| gems::compatible(g, d))
+                                                });
+                                                let (s_col, tip_kind) = match gem {
+                                                    Some(g) => (
+                                                        if compat {
+                                                            g.color()
+                                                        } else {
+                                                            Color::srgb(0.55, 0.25, 0.25)
+                                                        },
+                                                        Some(g),
+                                                    ),
+                                                    None => (Color::srgb(0.30, 0.32, 0.40), None),
+                                                };
+                                                let mut sock_btn = row.spawn((
+                                                    Button,
+                                                    SheetSlot::Socket(i, s_idx),
+                                                    Node {
+                                                        width: Val::Px(26.0),
+                                                        height: Val::Px(26.0),
+                                                        border: UiRect::all(Val::Px(1.5)),
+                                                        border_radius: BorderRadius::all(Val::Px(13.0)),
+                                                        justify_content: JustifyContent::Center,
+                                                        align_items: AlignItems::Center,
+                                                        ..default()
+                                                    },
+                                                    BackgroundColor(Color::srgba(0.03, 0.03, 0.05, 0.95)),
+                                                    BorderColor::all(s_col),
+                                                ));
+                                                if let Some(g) = tip_kind {
+                                                    sock_btn.insert(TipFor::Support(g));
+                                                    sock_btn.with_child((
+                                                        Node {
+                                                            width: Val::Px(18.0),
+                                                            height: Val::Px(18.0),
+                                                            ..default()
+                                                        },
+                                                        ImageNode::default(),
+                                                        hud::UiArt::crop(g.icon(), [0.0, 1.0, 0.0, 1.0]),
+                                                    ));
+                                                }
+                                            }
+                                        });
+                                    });
+                                });
+                            }
+                        });
+                });
+
+                // Notice strip + 24-slot Bag
+                right.spawn((
+                    Node {
+                        width: Val::Percent(100.0),
+                        padding: UiRect::all(Val::Px(10.0)),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(8.0),
+                        border: UiRect::all(Val::Px(1.5)),
+                        border_radius: BorderRadius::all(Val::Px(6.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.04, 0.045, 0.075, 0.92)),
+                    BorderColor::all(Color::srgb(0.28, 0.26, 0.18)),
+                ))
+                .with_children(|bag_panel| {
+                    bag_panel
+                        .spawn(Node {
+                            width: Val::Percent(100.0),
+                            justify_content: JustifyContent::SpaceBetween,
+                            ..default()
+                        })
+                        .with_children(|bh| {
+                            bh.spawn((
+                                Text::new("BACKPACK (Click: Equip / Socket Gem  •  Right-Click: Sell)"),
+                                TextFont {
+                                    font: font.clone(),
+                                    font_size: 11.0,
+                                    ..default()
+                                },
+                                TextColor(GOLD),
+                            ));
+                            if !state.notice.is_empty() {
+                                bh.spawn((
+                                    NoticeText,
+                                    Text::new(state.notice.clone()),
+                                    TextFont {
+                                        font: font.clone(),
+                                        font_size: 11.0,
+                                        ..default()
+                                    },
+                                    TextColor(Color::srgb(1.0, 0.68, 0.28)),
+                                ));
+                            }
+                        });
+
+                    bag_panel
+                        .spawn(Node {
+                            width: Val::Percent(100.0),
+                            flex_wrap: FlexWrap::Wrap,
+                            column_gap: Val::Px(7.0),
+                            row_gap: Val::Px(7.0),
+                            ..default()
+                        })
+                        .with_children(|grid| {
+                            for i in 0..BAG_SLOTS {
+                                let item = run.inv.bag.get(i).and_then(|o| o.as_ref());
+                                let border = item
+                                    .map(|it| match it.kind {
+                                        ItemKind::Support(g) => g.color(),
+                                        _ => it.rarity.color(),
+                                    })
+                                    .unwrap_or(Color::srgb(0.22, 0.24, 0.30));
+                                let mut slot_btn = grid.spawn((
+                                    Button,
+                                    SheetSlot::Bag(i),
+                                    TipFor::Bag(i),
+                                    Node {
+                                        width: Val::Px(52.0),
+                                        height: Val::Px(52.0),
+                                        border: UiRect::all(Val::Px(2.0)),
+                                        border_radius: BorderRadius::all(Val::Px(4.0)),
+                                        justify_content: JustifyContent::Center,
+                                        align_items: AlignItems::Center,
+                                        ..default()
+                                    },
+                                    BackgroundColor(Color::srgba(0.06, 0.065, 0.10, 0.96)),
+                                    BorderColor::all(border),
+                                ));
+                                if let Some(it) = item {
+                                    slot_btn.with_children(|b| {
+                                        let fill = Node {
+                                            width: Val::Px(44.0),
+                                            height: Val::Px(44.0),
+                                            ..default()
+                                        };
+                                        match it.kind {
+                                            ItemKind::Gear(_) => {
+                                                b.spawn((fill, ImageNode::default(), hud::UiArt::crop(it.icon, [0.0, 1.0, 0.0, 1.0])));
+                                            }
+                                            ItemKind::Skill(k) => {
+                                                b.spawn((
+                                                    fill,
+                                                    ImageNode {
+                                                        color: Color::srgba(0.0, 0.0, 0.0, 0.6),
+                                                        ..default()
+                                                    },
+                                                    hud::SpellIcon(data::ability(k).spell),
+                                                ));
+                                            }
+                                            ItemKind::Support(g) => {
+                                                b.spawn((fill, ImageNode::default(), hud::UiArt::crop(g.icon(), [0.0, 1.0, 0.0, 1.0])));
+                                            }
+                                        }
+                                    });
+                                }
+                            }
+                        });
+                });
+            });
+        });
+    });
 }

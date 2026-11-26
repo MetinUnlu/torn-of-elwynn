@@ -59,6 +59,144 @@ pub use queries::{
 /// uncapped, a cold start spawns the whole ring at once and blocks the main thread for seconds.
 const SPAWN_BUDGET: Duration = Duration::from_millis(4);
 
+/// Local mod: code-side filter for hiding existing ADT doodads in chosen spots without modifying
+/// WoW data. Evaluated before a tile registers a doodad, so filtered doodads spawn neither meshes
+/// nor collision hulls.
+#[derive(Resource, Default, Clone, Debug)]
+pub struct DoodadFilter {
+    /// Horizontal discs where matching doodads are skipped.
+    pub clearings: Vec<DoodadClearing>,
+    /// Specific ADT doodads to hide by `(map_id, MDDF unique_id)`.
+    pub hidden_ids: std::collections::HashSet<(u32, u32)>,
+}
+
+/// Local mod: one clearing disc in WoW `(x, y)` coordinates.
+#[derive(Clone, Debug)]
+pub struct DoodadClearing {
+    /// WoW map id (`0` = Eastern Kingdoms, `1` = Kalimdor).
+    pub map: u32,
+    /// Centre in WoW `(x, y)` coordinates.
+    pub center: [f32; 2],
+    /// Horizontal radius in yards.
+    pub radius: f32,
+    /// Optional case-insensitive substring matched against `Doodad::model` (e.g. `"canopy"`,
+    /// `"fence"`, `"bush"`). Empty matches every doodad inside the disc.
+    pub model_contains: String,
+}
+
+impl DoodadFilter {
+    /// Returns `true` when `d` on `map` should be skipped by the streamer.
+    pub fn hides(&self, map: u32, d: &Doodad) -> bool {
+        if self.hidden_ids.contains(&(map, d.unique_id)) {
+            return true;
+        }
+        if self.clearings.is_empty() {
+            return false;
+        }
+        let mut model_lower: Option<String> = None;
+        for c in &self.clearings {
+            if c.map != map {
+                continue;
+            }
+            let dx = d.position[0] - c.center[0];
+            let dy = d.position[1] - c.center[1];
+            if dx * dx + dy * dy > c.radius * c.radius {
+                continue;
+            }
+            if c.model_contains.is_empty() {
+                return true;
+            }
+            let lower = model_lower.get_or_insert_with(|| d.model.to_ascii_lowercase());
+            if lower.contains(&c.model_contains.to_ascii_lowercase()) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// Local mod: approximate leafy crown cylinder of a tall tree doodad (whose foliage has no
+/// collision mesh), used to pull an elevated top-down camera beneath the leaves instead of inside
+/// them.
+#[derive(Clone, Copy, Debug)]
+pub struct CanopyVolume {
+    /// Horizontal centre of the crown in Bevy XZ.
+    pub center_xz: Vec2,
+    /// Horizontal crown radius (yd).
+    pub radius_xz: f32,
+    /// Vertical span of the leafy crown in Bevy Y.
+    pub min_y: f32,
+    pub max_y: f32,
+}
+
+impl CanopyVolume {
+    /// Distance `t` in `(0, max_dist]` where ray `origin + dir * t` enters this vertical cylinder,
+    /// or `None` if clear.
+    pub fn ray_enter(&self, origin: Vec3, dir: Vec3, max_dist: f32) -> Option<f32> {
+        let mut t_min = 0.0f32;
+        let mut t_max = max_dist;
+        // Vertical slab `[min_y, max_y]`.
+        if dir.y.abs() < 1e-6 {
+            if origin.y < self.min_y || origin.y > self.max_y {
+                return None;
+            }
+        } else {
+            let ty1 = (self.min_y - origin.y) / dir.y;
+            let ty2 = (self.max_y - origin.y) / dir.y;
+            t_min = t_min.max(ty1.min(ty2));
+            t_max = t_max.min(ty1.max(ty2));
+            if t_min > t_max {
+                return None;
+            }
+        }
+        // Horizontal cylinder `(p.x - cx)^2 + (p.z - cz)^2 <= r^2`.
+        let ox = origin.x - self.center_xz.x;
+        let oz = origin.z - self.center_xz.y;
+        let a = dir.x * dir.x + dir.z * dir.z;
+        let r2 = self.radius_xz * self.radius_xz;
+        if a < 1e-8 {
+            if ox * ox + oz * oz > r2 {
+                return None;
+            }
+        } else {
+            let b = 2.0 * (ox * dir.x + oz * dir.z);
+            let c = ox * ox + oz * oz - r2;
+            let disc = b * b - 4.0 * a * c;
+            if disc < 0.0 {
+                return None;
+            }
+            let sqrt_d = disc.sqrt();
+            let tc1 = (-b - sqrt_d) / (2.0 * a);
+            let tc2 = (-b + sqrt_d) / (2.0 * a);
+            t_min = t_min.max(tc1.min(tc2));
+            t_max = t_max.min(tc1.max(tc2));
+            if t_min > t_max {
+                return None;
+            }
+        }
+        (t_min > 0.0 && t_min <= max_dist).then_some(t_min)
+    }
+}
+
+/// Local mod: live tree canopy volumes keyed by ADT placement `unique_id`.
+#[derive(Resource, Default)]
+pub struct CanopyOccluders(pub HashMap<u32, CanopyVolume>);
+
+impl CanopyOccluders {
+    /// Nearest distance along `origin + dir * t` (within `max_dist`) where the ray enters a
+    /// streamed tree canopy.
+    pub fn ray_hit(&self, origin: Vec3, dir: Vec3, max_dist: f32) -> Option<f32> {
+        let mut best: Option<f32> = None;
+        for vol in self.0.values() {
+            let cap = best.unwrap_or(max_dist);
+            if let Some(t) = vol.ray_enter(origin, dir, cap) {
+                best = Some(t);
+            }
+        }
+        best
+    }
+}
+
 /// The streamer's residency state: the loaded tiles and the entity each spawned as.
 #[derive(Resource, Default)]
 pub struct TerrainStreamer {
@@ -378,6 +516,7 @@ impl Plugin for TerrainPlugin {
             .init_resource::<TerrainStreamer>()
             .init_resource::<StreamActivity>()
             .init_resource::<Placements>()
+            .init_resource::<CanopyOccluders>()
             .init_resource::<HullWelds>()
             .init_resource::<StaticMerge>()
             .init_resource::<crate::model_forms::ModelForms>()
@@ -465,11 +604,13 @@ fn stream_terrain(
     camera: Query<&Transform, With<WorldCamera>>,
     shared_light: Option<Res<SharedLightBuffer>>,
     cfg: Option<Res<RenderConfig>>,
-    // The server's map, the catalog naming its directory, and the view distance the window uses.
+    // The server's map, the catalog naming its directory, the view distance, and any local-mod
+    // doodad filter.
     location: (
         Option<Res<CurrentMap>>,
         Option<Res<MapCatalogRes>>,
         Res<crate::view::ViewDistance>,
+        Option<Res<DoodadFilter>>,
     ),
     mut load_progress: Option<ResMut<WorldLoadProgress>>,
     // The stream-batch accumulators the map-change drop must clear.
@@ -482,7 +623,7 @@ fn stream_terrain(
 ) {
     let (mut welds, mut static_merge, mut staticgx) = batchers;
     let (mut materials, mut meshes, wdts, _time, mut activity) = asset_stores;
-    let (current_map, map_catalog, view) = location;
+    let (current_map, map_catalog, view, doodad_filter) = location;
     // Idle until other plugins' startup has made the light buffer and the map catalog.
     let (Some(shared_light), Some(map_catalog)) = (shared_light, map_catalog) else {
         return;
@@ -748,6 +889,13 @@ fn stream_terrain(
         // Placements register by uniqueId; their ground shade resolves at spawn by a global lookup,
         // since a doodad's origin may lie on another tile.
         for d in &adt.doodads {
+            // Local mod: skip doodads hidden by code-side zone clearings (WoW data untouched).
+            if doodad_filter
+                .as_deref()
+                .is_some_and(|f| f.hides(map_id, d))
+            {
+                continue;
+            }
             register_doodad(placements, &asset_server, d, (tx, ty));
             tile.placements.push(d.unique_id);
         }
@@ -1111,7 +1259,15 @@ fn rescatter_clutter(
 
 /// Mirror the spawned WMO placements into [`WmoResidency`] each frame, so the interior classifier
 /// re-tests when a building streams in or out; rebuilt whole, as few WMOs are resident.
-fn sync_interior_volumes(placements: Res<Placements>, mut vols: ResMut<WmoResidency>) {
+fn sync_interior_volumes(
+    placements: Res<Placements>,
+    mut vols: ResMut<WmoResidency>,
+    mut canopies: ResMut<CanopyOccluders>,
+) {
+    // Local mod: drop canopy entries whose placements streamed out.
+    if !canopies.0.is_empty() {
+        canopies.0.retain(|id, _| placements.by_id.contains_key(id));
+    }
     vols.update(
         placements
             .by_id
@@ -1419,5 +1575,70 @@ mod straddler_tests {
         assert!(!p8.spawned);
         assert!(world.get_entity(e1).is_ok());
         assert!(world.get_entity(e2).is_err());
+    }
+
+    #[test]
+    fn doodad_filter_matches_clearings_and_ids() {
+        let mut filter = DoodadFilter::default();
+        filter.hidden_ids.insert((0, 12474));
+        filter.clearings.push(DoodadClearing {
+            map: 0,
+            center: [-9548.5, 115.0],
+            radius: 30.0,
+            model_contains: "canopy".into(),
+        });
+        filter.clearings.push(DoodadClearing {
+            map: 1,
+            center: [0.0, 0.0],
+            radius: 10.0,
+            model_contains: String::new(),
+        });
+        let mk = |unique_id, pos, model: &str| Doodad {
+            model: model.into(),
+            position: pos,
+            rotation: [0.0; 3],
+            scale: 1.0,
+            unique_id,
+        };
+        // Exact unique_id on matching map hides; other map does not.
+        let fence = mk(12474, [-9493.0, 96.0, 56.0], "elwynnwoodfence01.mdx");
+        assert!(filter.hides(0, &fence));
+        assert!(!filter.hides(1, &fence));
+        // Clearing with substring hides matching model inside disc, keeps non-matching.
+        let tree = mk(1, [-9530.0, 115.0, 59.0], "Trees\\ElwynnTreeCanopy03.mdx");
+        let bush = mk(2, [-9530.0, 115.0, 59.0], "Bush\\ElwynnBush09.mdx");
+        let far_tree = mk(3, [-9500.0, 115.0, 59.0], "Trees\\ElwynnTreeCanopy03.mdx");
+        assert!(filter.hides(0, &tree));
+        assert!(!filter.hides(0, &bush));
+        assert!(!filter.hides(0, &far_tree));
+        // Empty substring hides any doodad inside the disc on that map.
+        let any_kalimdor = mk(4, [3.0, 4.0, 0.0], "Anything.mdx");
+        assert!(filter.hides(1, &any_kalimdor));
+        assert!(!filter.hides(0, &any_kalimdor));
+    }
+
+    #[test]
+    fn canopy_volume_ray_enter_hits_overhead_and_misses_clear() {
+        let mut canopies = CanopyOccluders::default();
+        canopies.0.insert(
+            1,
+            CanopyVolume {
+                center_xz: Vec2::new(4.0, 0.0),
+                radius_xz: 5.0,
+                min_y: 6.0,
+                max_y: 16.0,
+            },
+        );
+        let origin = Vec3::new(0.0, 1.4, 0.0);
+        // Rising toward +X/+Y passes directly through the crown at (4, 6..16, 0).
+        let dir_hit = Vec3::new(0.4, 0.9, 0.0).normalize();
+        let hit = canopies.ray_hit(origin, dir_hit, 30.0);
+        assert!(
+            hit.is_some_and(|t| t > 4.0 && t < 10.0),
+            "expected canopy ray hit, got {hit:?}"
+        );
+        // Aiming away toward -X misses the canopy completely.
+        let dir_miss = Vec3::new(-0.4, 0.9, 0.0).normalize();
+        assert_eq!(canopies.ray_hit(origin, dir_miss, 30.0), None);
     }
 }

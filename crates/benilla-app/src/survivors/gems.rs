@@ -1,0 +1,400 @@
+//! Local mod: PoE-inspired Support Gems, skill tags, and damage schools.
+
+use super::data::{AbilityDef, Kind};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum DamageSchool {
+    Physical,
+    Fire,
+    Frost,
+    Shadow,
+    Holy,
+    Nature,
+}
+
+impl DamageSchool {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Physical => "Physical",
+            Self::Fire => "Fire",
+            Self::Frost => "Frost",
+            Self::Shadow => "Shadow",
+            Self::Holy => "Holy",
+            Self::Nature => "Nature",
+        }
+    }
+
+    pub fn color(self) -> bevy::prelude::Color {
+        use bevy::prelude::Color;
+        match self {
+            Self::Physical => Color::srgb(0.88, 0.80, 0.65),
+            Self::Fire => Color::srgb(1.0, 0.48, 0.22),
+            Self::Frost => Color::srgb(0.45, 0.82, 1.0),
+            Self::Shadow => Color::srgb(0.76, 0.45, 1.0),
+            Self::Holy => Color::srgb(1.0, 0.90, 0.45),
+            Self::Nature => Color::srgb(0.45, 0.94, 0.50),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct SkillTags(pub u16);
+
+impl SkillTags {
+    pub const MELEE: u16 = 1 << 0;
+    pub const PROJECTILE: u16 = 1 << 1;
+    pub const SPELL: u16 = 1 << 2;
+    pub const AOE: u16 = 1 << 3;
+    pub const DURATION: u16 = 1 << 4;
+    pub const DEFENSE: u16 = 1 << 5;
+
+    pub fn has(self, mask: u16) -> bool {
+        self.0 & mask != 0
+    }
+
+    pub fn format(self) -> String {
+        let mut parts = Vec::new();
+        if self.has(Self::MELEE) {
+            parts.push("Melee");
+        }
+        if self.has(Self::PROJECTILE) {
+            parts.push("Projectile");
+        }
+        if self.has(Self::SPELL) {
+            parts.push("Spell");
+        }
+        if self.has(Self::AOE) {
+            parts.push("AoE");
+        }
+        if self.has(Self::DURATION) {
+            parts.push("Duration");
+        }
+        if self.has(Self::DEFENSE) {
+            parts.push("Defense");
+        }
+        if parts.is_empty() {
+            "Active".into()
+        } else {
+            parts.join(", ")
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct SkillProfile {
+    pub tags: SkillTags,
+    pub school: DamageSchool,
+}
+
+/// Maps any `AbilityDef` in `data.rs` to its PoE-style Skill Tags and Damage School.
+pub(super) fn ability_profile(def: &AbilityDef) -> SkillProfile {
+    let school = match def.key {
+        "fireball" | "flamestrike" | "fire_blast" | "blast_wave" | "pyroblast" | "immolate"
+        | "rain_of_fire" | "hellfire" | "searing_pain" | "explosive_trap" | "flame_shock"
+        | "searing_totem" | "magma_totem" => DamageSchool::Fire,
+        "frostbolt" | "frost_nova" | "blizzard" | "cone_of_cold" | "frost_shock" => {
+            DamageSchool::Frost
+        }
+        "shadow_word_pain" | "mind_blast" | "psychic_scream" | "shadow_bolt" | "corruption"
+        | "curse_of_agony" | "death_coil" | "shadowburn" => DamageSchool::Shadow,
+        "smite" | "holy_fire" | "holy_nova" | "power_word_shield" | "hammer_of_wrath"
+        | "consecration" | "holy_shock" | "exorcism" | "holy_wrath" | "hammer_of_justice"
+        | "divine_shield" | "judgement" | "arcane_missiles" | "arcane_explosion" => {
+            DamageSchool::Holy
+        }
+        "lightning_bolt" | "chain_lightning" | "earth_shock" | "lightning_shield" | "wrath"
+        | "moonfire" | "starfire" | "hurricane" | "insect_swarm" | "entangling_roots"
+        | "thorns" | "rejuvenation" => DamageSchool::Nature,
+        _ => DamageSchool::Physical,
+    };
+
+    let is_bow_or_thrown = matches!(
+        def.key,
+        "arcane_shot" | "multi_shot" | "serpent_sting" | "concussive_shot" | "aimed_shot"
+    );
+    let mut tags = 0u16;
+    match def.kind {
+        Kind::Melee => {
+            tags |= SkillTags::MELEE | SkillTags::AOE;
+        }
+        Kind::Bolt | Kind::Chain => {
+            tags |= SkillTags::PROJECTILE;
+            if !is_bow_or_thrown {
+                tags |= SkillTags::SPELL;
+            }
+        }
+        Kind::Nova | Kind::Cone | Kind::Aura => {
+            tags |= SkillTags::AOE | SkillTags::SPELL;
+        }
+        Kind::Ground | Kind::GroundSelf | Kind::Totem => {
+            tags |= SkillTags::AOE | SkillTags::SPELL | SkillTags::DURATION;
+        }
+        Kind::Strike | Kind::Dot => {
+            if !is_bow_or_thrown {
+                tags |= SkillTags::SPELL;
+            } else {
+                tags |= SkillTags::PROJECTILE;
+            }
+            if def.duration > 0.0 {
+                tags |= SkillTags::DURATION;
+            }
+        }
+        Kind::Orbit => {
+            tags |= SkillTags::SPELL | SkillTags::AOE;
+        }
+        Kind::Shield | Kind::Immune | Kind::Thorns | Kind::Heal => {
+            tags |= SkillTags::SPELL | SkillTags::DEFENSE | SkillTags::DURATION;
+        }
+    }
+
+    SkillProfile {
+        tags: SkillTags(tags),
+        school,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum SupportKind {
+    Multistrike,
+    MultiProjectile,
+    IncreasedArea,
+    FasterCasting,
+    Empower,
+    CritStrikes,
+    Chain,
+    LifeLeech,
+    Ignite,
+    Frostbite,
+}
+
+pub(super) static ALL_SUPPORTS: &[SupportKind] = &[
+    SupportKind::Multistrike,
+    SupportKind::MultiProjectile,
+    SupportKind::IncreasedArea,
+    SupportKind::FasterCasting,
+    SupportKind::Empower,
+    SupportKind::CritStrikes,
+    SupportKind::Chain,
+    SupportKind::LifeLeech,
+    SupportKind::Ignite,
+    SupportKind::Frostbite,
+];
+
+impl SupportKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Multistrike => "Multistrike Support",
+            Self::MultiProjectile => "Multiple Projectiles Support",
+            Self::IncreasedArea => "Increased Area Support",
+            Self::FasterCasting => "Faster Casting Support",
+            Self::Empower => "Empower Support",
+            Self::CritStrikes => "Inc. Critical Strikes Support",
+            Self::Chain => "Chain Support",
+            Self::LifeLeech => "Life Leech Support",
+            Self::Ignite => "Ignite Support",
+            Self::Frostbite => "Frostbite Support",
+        }
+    }
+
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::Multistrike => "Interface\\Icons\\INV_Misc_Gem_Bloodstone_01.blp",
+            Self::MultiProjectile => "Interface\\Icons\\INV_Misc_Gem_Emerald_01.blp",
+            Self::IncreasedArea => "Interface\\Icons\\INV_Misc_Gem_Opal_01.blp",
+            Self::FasterCasting => "Interface\\Icons\\INV_Misc_Gem_01.blp",
+            Self::Empower => "Interface\\Icons\\INV_Misc_Gem_Diamond_01.blp",
+            Self::CritStrikes => "Interface\\Icons\\INV_Misc_Gem_Bloodstone_03.blp",
+            Self::Chain => "Interface\\Icons\\INV_Misc_Gem_Amethyst_01.blp",
+            Self::LifeLeech => "Interface\\Icons\\INV_Misc_Gem_02.blp",
+            Self::Ignite => "Interface\\Icons\\INV_Misc_Gem_Crystal_01.blp",
+            Self::Frostbite => "Interface\\Icons\\INV_Misc_Gem_Pearl_01.blp",
+        }
+    }
+
+    pub fn price(self) -> u32 {
+        match self {
+            Self::Multistrike => 85,
+            Self::MultiProjectile => 110,
+            Self::IncreasedArea => 90,
+            Self::FasterCasting => 95,
+            Self::Empower => 130,
+            Self::CritStrikes => 105,
+            Self::Chain => 115,
+            Self::LifeLeech => 95,
+            Self::Ignite => 100,
+            Self::Frostbite => 100,
+        }
+    }
+
+    pub fn tag_requirement(self) -> &'static str {
+        match self {
+            Self::Multistrike => "Requires Melee",
+            Self::MultiProjectile => "Requires Projectile",
+            Self::IncreasedArea => "Requires AoE, Melee, or Spell",
+            Self::FasterCasting => "Requires Spell",
+            Self::Chain => "Requires Projectile",
+            Self::Ignite | Self::Frostbite => "Requires Offensive Skill",
+            Self::Empower | Self::CritStrikes | Self::LifeLeech => "Supports Any Skill",
+        }
+    }
+
+    pub fn summary(self) -> &'static str {
+        match self {
+            Self::Multistrike => "+35% Extra Strike chance, +18% attack speed, -12% hit damage",
+            Self::MultiProjectile => "Fires +3 additional projectiles in a fan, -15% hit damage",
+            Self::IncreasedArea => "+38% Area of Effect and melee cleave radius",
+            Self::FasterCasting => "+24% Spell cast and recharge speed",
+            Self::Empower => "+28% increased total damage dealt by supported skill",
+            Self::CritStrikes => "+14% Critical Strike chance and +25% Crit Multiplier",
+            Self::Chain => "+1 extra bounce / target hit on projectiles",
+            Self::LifeLeech => "Restores 2.5% Max HP when supported skill hits",
+            Self::Ignite => "+25% Fire damage and inflicts a burning DoT",
+            Self::Frostbite => "+25% Frost damage and chills targets (35% slow)",
+        }
+    }
+
+    pub fn color(self) -> bevy::prelude::Color {
+        use bevy::prelude::Color;
+        match self {
+            Self::Multistrike | Self::Empower | Self::Ignite => Color::srgb(0.95, 0.36, 0.32),
+            Self::MultiProjectile | Self::Chain | Self::CritStrikes => {
+                Color::srgb(0.32, 0.90, 0.45)
+            }
+            Self::FasterCasting | Self::IncreasedArea | Self::Frostbite => {
+                Color::srgb(0.36, 0.68, 1.0)
+            }
+            Self::LifeLeech => Color::srgb(0.85, 0.42, 0.92),
+        }
+    }
+}
+
+pub(super) fn compatible(support: SupportKind, def: &AbilityDef) -> bool {
+    let tags = ability_profile(def).tags;
+    match support {
+        SupportKind::Multistrike => tags.has(SkillTags::MELEE),
+        SupportKind::MultiProjectile | SupportKind::Chain => tags.has(SkillTags::PROJECTILE),
+        SupportKind::IncreasedArea => {
+            tags.has(SkillTags::AOE | SkillTags::MELEE | SkillTags::SPELL)
+        }
+        SupportKind::FasterCasting => tags.has(SkillTags::SPELL),
+        SupportKind::Ignite | SupportKind::Frostbite => !tags.has(SkillTags::DEFENSE),
+        SupportKind::Empower | SupportKind::CritStrikes | SupportKind::LifeLeech => true,
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct SupportEffect {
+    pub damage_mult: f32,
+    pub speed_bonus: f32,
+    pub extra_projectiles: u32,
+    pub area_mult: f32,
+    pub crit_bonus: f32,
+    pub crit_mult_bonus: f32,
+    pub double_hit_bonus: f32,
+    pub extra_chains: u32,
+    pub leech_frac: f32,
+    pub fire_bonus: f32,
+    pub frost_bonus: f32,
+    pub burn: bool,
+    pub chill: bool,
+}
+
+impl Default for SupportEffect {
+    fn default() -> Self {
+        Self {
+            damage_mult: 1.0,
+            speed_bonus: 0.0,
+            extra_projectiles: 0,
+            area_mult: 1.0,
+            crit_bonus: 0.0,
+            crit_mult_bonus: 0.0,
+            double_hit_bonus: 0.0,
+            extra_chains: 0,
+            leech_frac: 0.0,
+            fire_bonus: 0.0,
+            frost_bonus: 0.0,
+            burn: false,
+            chill: false,
+        }
+    }
+}
+
+pub(super) fn supports_apply(def: &AbilityDef, linked: &[Option<SupportKind>; 2]) -> SupportEffect {
+    let mut out = SupportEffect::default();
+    for g in linked.iter().flatten().copied() {
+        if !compatible(g, def) {
+            continue;
+        }
+        match g {
+            SupportKind::Multistrike => {
+                out.double_hit_bonus += 0.35;
+                out.speed_bonus += 0.18;
+                out.damage_mult *= 0.88;
+            }
+            SupportKind::MultiProjectile => {
+                out.extra_projectiles += 3;
+                out.damage_mult *= 0.85;
+            }
+            SupportKind::IncreasedArea => {
+                out.area_mult += 0.38;
+            }
+            SupportKind::FasterCasting => {
+                out.speed_bonus += 0.24;
+            }
+            SupportKind::Empower => {
+                out.damage_mult *= 1.28;
+            }
+            SupportKind::CritStrikes => {
+                out.crit_bonus += 0.14;
+                out.crit_mult_bonus += 0.25;
+            }
+            SupportKind::Chain => {
+                out.extra_chains += 1;
+            }
+            SupportKind::LifeLeech => {
+                out.leech_frac += 0.025;
+            }
+            SupportKind::Ignite => {
+                out.fire_bonus += 0.25;
+                out.burn = true;
+            }
+            SupportKind::Frostbite => {
+                out.frost_bonus += 0.25;
+                out.chill = true;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::survivors::data::ability;
+
+    #[test]
+    fn support_gem_compatibility() {
+        let cleave = ability("cleave");
+        let fireball = ability("fireball");
+        let shot = ability("arcane_shot");
+        assert!(compatible(SupportKind::Multistrike, cleave));
+        assert!(!compatible(SupportKind::Multistrike, fireball));
+        assert!(compatible(SupportKind::MultiProjectile, fireball));
+        assert!(compatible(SupportKind::MultiProjectile, shot));
+        assert!(!compatible(SupportKind::MultiProjectile, cleave));
+    }
+
+    #[test]
+    fn support_gem_aggregation() {
+        let fireball = ability("fireball");
+        let fx = supports_apply(
+            fireball,
+            &[
+                Some(SupportKind::MultiProjectile),
+                Some(SupportKind::Empower),
+            ],
+        );
+        assert_eq!(fx.extra_projectiles, 3);
+        assert!((fx.damage_mult - 0.85 * 1.28).abs() < 0.001);
+    }
+}

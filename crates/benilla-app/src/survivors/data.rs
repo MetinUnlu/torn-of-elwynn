@@ -16,6 +16,7 @@ pub(crate) struct ClassDef {
     pub pool: &'static [&'static str],
     /// Class-trainer `CreatureDisplayInfo` ids, deduped by race and sex at the menu.
     pub looks: &'static [u32],
+    #[allow(dead_code)]
     pub weapons: &'static [Weapon],
     /// The sheath state the hero fights in: 1 melee, 2 ranged.
     pub sheath: u8,
@@ -902,6 +903,21 @@ pub(crate) enum Stat {
     Growth,
     Armor,
     Crit,
+    // Local mod: ARPG primary attributes & expanded combat/elemental amplifiers.
+    Strength,
+    Agility,
+    Intelligence,
+    Damage,
+    Reach,
+    SpellAmp,
+    CritMult,
+    DoubleHit,
+    FireAmp,
+    FrostAmp,
+    ShadowAmp,
+    HolyAmp,
+    NatureAmp,
+    PhysAmp,
 }
 
 pub(crate) struct PassiveDef {
@@ -1308,6 +1324,7 @@ pub(crate) static BOSSES: &[EnemyDef] = &[
 /// Survive this long to win.
 pub(crate) const VICTORY_SECS: f32 = 900.0;
 /// A boss every two and a quarter minutes, the last of six at 13:30, a fight before the bell.
+#[allow(dead_code)]
 pub(crate) const BOSS_EVERY_SECS: f32 = 135.0;
 /// Experience per gem: every level of the curve comes at the run's pace.
 pub(crate) const XP_RATE: f32 = 2.0;

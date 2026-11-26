@@ -133,6 +133,19 @@ fn set(sel: &mut Selection, all: &[Vec<(u32, u8, u8)>], class: usize, look: usiz
     sel.version += 1;
 }
 
+/// Local mod: whether this zone's centre ADT tile exists in the active MPQ chain. Keeps the menu
+/// from listing zones that hang on the loading screen under a trimmed `Data` folder.
+fn zone_available(assets: &benilla_assets::WorldAssets, map: &data::MapDef) -> bool {
+    let dir = match map.map {
+        0 => "Azeroth",
+        1 => "Kalimdor",
+        _ => return false,
+    };
+    let (tx, ty) = benilla_formats::world_to_tile(map.center[0], map.center[1]);
+    let path = format!("World\\Maps\\{dir}\\{dir}_{tx}_{ty}.adt");
+    assets.read_file_or_loose(&path).is_some()
+}
+
 /// Build the screen into [`MenuRoot`] once the archives are readable, so the glue art is there.
 pub(super) fn build_menu(
     mut commands: Commands,
@@ -142,10 +155,20 @@ pub(super) fn build_menu(
     mut images: ResMut<Assets<Image>>,
     mut add_mats: ResMut<Assets<crate::glue::add_material::AddUiMaterial>>,
     font: Res<HudFont>,
+    mut selection: ResMut<Selection>,
 ) {
     let Ok(root) = roots.single() else { return };
     let Some(mut assets) = assets else { return };
     art.ensure_loaded(&mut assets, &mut images, &mut add_mats);
+    let available: Vec<usize> = (0..data::MAPS.len())
+        .filter(|&i| zone_available(&assets, &data::MAPS[i]))
+        .collect();
+    if !available.is_empty() && !available.contains(&selection.map) {
+        let first = available[0];
+        selection.map = first;
+        selection.stage = first;
+        selection.version += 1;
+    }
     let f = &font.0;
     commands.entity(root).insert(MenuBuilt).with_children(|ui| {
         tower(ui, &art, f);
@@ -157,7 +180,7 @@ pub(super) fn build_menu(
                 abs(1.0, 3.0, 7.0, 256.0, 128.0),
             ));
         }
-        zone_frame(ui, &art, f);
+        zone_frame(ui, &art, f, &available);
 
         // `CharSelectCharacterName`, GlueFontNormalHuge at BOTTOM (0,100).
         ui.spawn(Node {
@@ -397,10 +420,16 @@ fn tower(ui: &mut ChildSpawnerCommands, art: &GlueArt, f: &Handle<Font>) {
 }
 
 /// The zone list in `CharacterSelectCharacterFrame` (260×642 at TOPRIGHT (-5,-15)), one
-/// character-row per zone, lowest level first.
-fn zone_frame(ui: &mut ChildSpawnerCommands, art: &GlueArt, f: &Handle<Font>) {
+/// character-row per loadable zone, lowest level first.
+fn zone_frame(ui: &mut ChildSpawnerCommands, art: &GlueArt, f: &Handle<Font>, available: &[usize]) {
     let px = Val::Px;
-    let mut order: Vec<(usize, u32, u32)> = (0..data::MAPS.len())
+    let indices: Vec<usize> = if available.is_empty() {
+        (0..data::MAPS.len()).collect()
+    } else {
+        available.to_vec()
+    };
+    let mut order: Vec<(usize, u32, u32)> = indices
+        .into_iter()
         .map(|i| {
             let levels = data::roster(i).enemies.iter().map(|e| e.level);
             let lo = levels.clone().min().unwrap_or(1);

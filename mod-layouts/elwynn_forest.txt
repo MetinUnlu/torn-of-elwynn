@@ -1,0 +1,26 @@
+# Elwynn Forest — Separate Northshire Sanctuary + 68-Pack Elwynn Highway
+# Coordinates are WoW world coords or offsets relative to map center `[-9548.5, 115.0, 60.0]`.
+#
+# Town Sanctuary is isolated in Northshire Abbey Courtyard (`Azeroth_32_48`), ~700 yd NE of the road.
+town_center -8925.0 -122.0 82.0
+clear_radius -8925.0 -122.0 34.0
+
+# Clear overhanging canopy/rocks around Northshire Sanctuary & Road Trailhead
+clear_radius -9548.5 115.0 18.0
+clear_radius -9505.0 -1300.0 24.0
+
+# 68-Pack Single-Path Combat Highway (~1,420 yd eastward across 31_49 -> 32_49 -> 33_49 -> 34_49)
+road_packs 68
+
+road_wp -9548.5 115.0
+road_wp -9520.0 40.0
+road_wp -9480.0 -60.0
+road_wp -9450.0 -180.0
+road_wp -9430.0 -310.0
+road_wp -9435.0 -450.0
+road_wp -9455.0 -600.0
+road_wp -9470.0 -750.0
+road_wp -9465.0 -900.0
+road_wp -9480.0 -1040.0
+road_wp -9495.0 -1170.0
+road_wp -9505.0 -1300.0

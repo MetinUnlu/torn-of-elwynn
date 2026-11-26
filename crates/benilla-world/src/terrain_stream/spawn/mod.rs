@@ -39,7 +39,8 @@ use super::collider::{
 use super::merge::{MergeSite, StaticMerge};
 use super::weld::{hull_weld_disabled, HullWelds};
 use super::{
-    doodad_ground_shade, ModelHandle, Placements, ShadeResolve, TerrainStreamer, SPAWN_BUDGET,
+    doodad_ground_shade, CanopyOccluders, CanopyVolume, ModelHandle, Placements, ShadeResolve,
+    TerrainStreamer, SPAWN_BUDGET,
 };
 use prop_light::{fold_interior_probe, PropLight, PropLobeLight, WmoDoodadInst};
 
@@ -57,6 +58,7 @@ type SpawnTables<'w> = (
     ResMut<'w, StaticMerge>,
     // `None` only under `WOW_STATIC_GX=0`, when the retained pass is not armed.
     Option<ResMut<'w, crate::static_gx::StaticGx>>,
+    ResMut<'w, CanopyOccluders>,
 );
 
 /// Retires a placement, or a WMO prop, whose model load failed: it spawns nothing and stops
@@ -116,7 +118,16 @@ pub(super) fn spawn_loaded_placements(
     mut anim_table: ResMut<crate::mat_anim_table::MatAnimTable>,
     tables: SpawnTables,
 ) {
-    let (mut probes, mut activity, focus, mut forms, mut welds, mut merge, mut staticgx) = tables;
+    let (
+        mut probes,
+        mut activity,
+        focus,
+        mut forms,
+        mut welds,
+        mut merge,
+        mut staticgx,
+        mut canopies,
+    ) = tables;
     let Some(shared_light) = shared_light else {
         return;
     };
@@ -185,9 +196,15 @@ pub(super) fn spawn_loaded_placements(
                     // The placement's one draw-set gate; a map doodad has no instance or rooms.
                     let fade = emitter_fade(p.transform, (radius, center), None, None);
                     // The pick identity, carried by whichever lane takes a batch.
+                    let label = handle_label(h);
+                    // Local mod: record tall leafy tree canopies so an elevated camera pulls in
+                    // beneath the leaves instead of sitting inside them.
+                    if let Some(vol) = canopy_volume_for(&label, &m.bounds, &p.transform) {
+                        canopies.0.insert(unique_id, vol);
+                    }
                     let object = Arc::new(WorldObject {
                         kind: ModelKind::Doodad,
-                        label: handle_label(h),
+                        label,
                         id: unique_id,
                         detail: format!("emitters: {}", m.emitters.len()),
                     });
@@ -873,6 +890,48 @@ fn placement_priority(streamer: &TerrainStreamer, translation: Vec3) -> i32 {
         .abs()
         .max((ty as i32 - streamer.focus.1).abs());
     16 + d * 16
+}
+
+/// Local mod: approximate crown cylinder for a tall leafy tree M2 (`bounds` in WoW local coords).
+fn canopy_volume_for(
+    label: &str,
+    bounds: &Option<M2Bounds>,
+    transform: &Transform,
+) -> Option<CanopyVolume> {
+    let b = bounds.as_ref()?;
+    let lower = label.to_ascii_lowercase();
+    let is_tree = lower.contains("tree") || lower.contains("canopy");
+    if !is_tree
+        || lower.contains("canopyless")
+        || lower.contains("stump")
+        || lower.contains("log")
+        || lower.contains("fallen")
+        || lower.contains("dead")
+    {
+        return None;
+    }
+    let scale = transform.scale.x.max(0.1);
+    let top_local = b.bbox_max[2];
+    if top_local * scale < 5.5 {
+        return None;
+    }
+    let local_center = wow_to_bevy([
+        (b.bbox_min[0] + b.bbox_max[0]) * 0.5,
+        (b.bbox_min[1] + b.bbox_max[1]) * 0.5,
+        0.0,
+    ]);
+    let world_center = transform.transform_point(local_center);
+    let half_x = (b.bbox_max[0] - b.bbox_min[0]).abs() * 0.5;
+    let half_y = (b.bbox_max[1] - b.bbox_min[1]).abs() * 0.5;
+    let radius_xz = (half_x.max(half_y) * 0.72 * scale).clamp(2.5, 22.0);
+    let height = top_local * scale;
+    let crown_bottom = (height * 0.30).clamp(3.8, 9.0);
+    Some(CanopyVolume {
+        center_xz: Vec2::new(world_center.x, world_center.z),
+        radius_xz,
+        min_y: transform.translation.y + crown_bottom,
+        max_y: transform.translation.y + height,
+    })
 }
 
 fn handle_label<A: Asset>(handle: &Handle<A>) -> String {

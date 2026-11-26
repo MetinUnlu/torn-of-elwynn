@@ -12,7 +12,7 @@ use super::enemies::{Enemy, Gem};
 use super::hero::Hero;
 use super::hud::{self, Offer};
 use super::units::flat;
-use super::{data, Phase, Rng, Run, Selection};
+use super::{data, AreaMode, Phase, Rng, Run, Selection};
 
 #[derive(Resource)]
 pub(super) struct Auto {
@@ -33,6 +33,11 @@ pub(super) struct Auto {
     shot_n: u32,
     log_t: f32,
     dir: Vec3,
+    /// Local mod: obstacle-detour state so auto-mode routes around fences, rocks and houses.
+    last_pos: Option<Vec3>,
+    stuck_t: f32,
+    detour_t: f32,
+    detour_sign: f32,
     /// The screens already captured once: the menu, the first level-ups, the results.
     seen: Vec<String>,
 }
@@ -97,6 +102,10 @@ pub(super) fn from_env() -> Option<Auto> {
         shot_n: 0,
         log_t: 0.0,
         dir: Vec3::ZERO,
+        last_pos: None,
+        stuck_t: 0.0,
+        detour_t: 0.0,
+        detour_sign: 1.0,
         seen: Vec::new(),
     })
 }
@@ -111,6 +120,7 @@ pub(super) fn steer(auto: &Auto) -> Vec3 {
 pub(super) fn plan(
     time: Res<Time<Real>>,
     mut auto: ResMut<Auto>,
+    run: Res<Run>,
     selection: Res<Selection>,
     hero: Query<&Transform, With<Hero>>,
     gems: Query<&Transform, (With<Gem>, Without<Hero>)>,
@@ -120,6 +130,10 @@ pub(super) fn plan(
         auto.dir = Vec3::ZERO;
         return;
     };
+    if matches!(run.area, AreaMode::Town) {
+        auto.dir = Vec3::ZERO;
+        return;
+    }
     let at = hero.translation;
     let mut want = gems
         .iter()
@@ -157,7 +171,31 @@ pub(super) fn plan(
             away += d / len * (reach - len) / reach * 3.0;
         }
     }
-    auto.dir = (want + away).normalize_or_zero();
+    let mut dir = (want + away).normalize_or_zero();
+    // Local mod: if collision holds us against a fence or rock, detour 75° around it.
+    let dt = time.delta_secs().min(0.1);
+    if auto.detour_t > 0.0 {
+        auto.detour_t = (auto.detour_t - dt).max(0.0);
+        if dir != Vec3::ZERO {
+            dir = Quat::from_rotation_y(auto.detour_sign * 75.0_f32.to_radians()) * dir;
+        }
+    } else if dir != Vec3::ZERO {
+        let moved = auto
+            .last_pos
+            .map_or(1.0, |p| flat(at - p).length());
+        if moved < dt * 1.2 {
+            auto.stuck_t += dt;
+            if auto.stuck_t > 0.45 {
+                auto.detour_t = 1.1;
+                auto.detour_sign = -auto.detour_sign;
+                auto.stuck_t = 0.0;
+            }
+        } else {
+            auto.stuck_t = 0.0;
+        }
+    }
+    auto.last_pos = Some(at);
+    auto.dir = dir;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -172,7 +210,10 @@ pub(super) fn drive(
     mut offer: ResMut<Offer>,
     mut rng: ResMut<Rng>,
     loading: Res<crate::loading_screen::LoadingScreen>,
-    heroes: Query<(), With<Hero>>,
+    layouts: Res<super::layout::ZoneLayouts>,
+    world: benilla_world::world_point::WorldPoint,
+    collision: benilla_world::collision::WorldCollision,
+    mut heroes: Query<(&mut Transform, &mut Hero)>,
     enemies: Query<&Enemy>,
 ) {
     let dt = time.delta_secs();
@@ -244,8 +285,70 @@ pub(super) fn drive(
                 auto.wait = 0.0;
             }
         }
-        // Local mod: spend points on a random open node; once, look at the character screen.
+        // Local mod: verify Northshire Town, Arcanist Lyra Gem Shop, 3D Paperdoll Inventory,
+        // 180-Node Passive Skill Tree, and 68-Pack Elwynn Highway combat.
         Phase::Playing => {
+            if matches!(run.area, AreaMode::Town) {
+                if auto.wait > 2.2 && !auto.seen.iter().any(|s| s == "town") {
+                    auto.capture_once(&mut commands, "town".into());
+                } else if auto.wait > 3.5 && !auto.seen.iter().any(|s| s == "gems") {
+                    next.set(Phase::GemVendor);
+                    auto.wait = 0.0;
+                } else if auto.wait > 1.8 && !auto.seen.iter().any(|s| s == "inventory") {
+                    // Equip plate helm + claymore + socket Multistrike Support on starter skill before opening Inventory.
+                    let plate_helm = super::items::roll_gear_for_level(
+                        &mut rng,
+                        5,
+                        super::items::Slot::Head,
+                        2,
+                        super::cards::Rarity::Rare,
+                    );
+                    let greatsword = super::items::roll_gear_for_level(
+                        &mut rng,
+                        5,
+                        super::items::Slot::Weapon,
+                        2,
+                        super::cards::Rarity::Epic,
+                    );
+                    let _ = run.take(plate_helm);
+                    let _ = run.take(greatsword);
+                    let _ = run.take(super::items::Item::support(super::gems::SupportKind::Multistrike));
+                    run.inv.supports[0][0] = Some(super::gems::SupportKind::Multistrike);
+                    run.gold += 200;
+                    run.version += 1;
+                    next.set(Phase::Character);
+                    auto.wait = 0.0;
+                } else if auto.wait > 1.8 && !auto.seen.iter().any(|s| s == "tree") {
+                    run.points += 8;
+                    for _ in 0..6 {
+                        if let Some(i) = (1..super::tree::NODES.len()).find(|&i| run.can_take(i)) {
+                            let _ = run.take_node(i);
+                        }
+                    }
+                    next.set(Phase::SkillTree);
+                    auto.wait = 0.0;
+                } else if auto.wait > 1.8
+                    && auto.seen.iter().any(|s| s == "town")
+                    && auto.seen.iter().any(|s| s == "gems")
+                    && auto.seen.iter().any(|s| s == "inventory")
+                    && auto.seen.iter().any(|s| s == "tree")
+                {
+                    if let Ok((mut tf, mut hm)) = heroes.single_mut() {
+                        let stage = selection.stage.min(data::MAPS.len() - 1);
+                        super::town::enter_road(
+                            &mut run,
+                            stage,
+                            &layouts,
+                            &mut tf,
+                            &mut hm,
+                            &world,
+                            &collision,
+                        );
+                    }
+                    auto.wait = 0.0;
+                }
+                return;
+            }
             if run.points > 0 {
                 let open: Vec<usize> = (1..super::tree::NODES.len())
                     .filter(|&i| run.can_take(i))
@@ -255,16 +358,61 @@ pub(super) fn drive(
                     run.take_node(i);
                 }
             }
-            if run.elapsed > 70.0 && !auto.seen.iter().any(|s| s == "character") {
-                next.set(Phase::Character);
+            if run.elapsed > 7.5 && !auto.seen.iter().any(|s| s == "road") {
+                auto.capture_once(&mut commands, "road".into());
             }
-            auto.wait = 0.0;
+        }
+        Phase::GemVendor => {
+            if auto.wait > 1.5 {
+                auto.capture_once(&mut commands, "gems".into());
+            }
+            if auto.wait > 2.2 {
+                next.set(Phase::Playing);
+                auto.wait = 0.0;
+            }
+        }
+        Phase::Merchant => {
+            if auto.wait > 1.2 {
+                auto.capture_once(&mut commands, "merchant".into());
+            }
+            if auto.wait > 2.0 {
+                next.set(Phase::Playing);
+                auto.wait = 0.0;
+            }
+        }
+        Phase::Stash => {
+            if auto.wait > 1.2 {
+                auto.capture_once(&mut commands, "stash".into());
+            }
+            if auto.wait > 2.0 {
+                next.set(Phase::Playing);
+                auto.wait = 0.0;
+            }
+        }
+        Phase::Admin => {
+            if auto.wait > 1.2 {
+                auto.capture_once(&mut commands, "admin".into());
+            }
+            if auto.wait > 2.0 {
+                next.set(Phase::Playing);
+                auto.wait = 0.0;
+            }
         }
         Phase::Character => {
-            if auto.wait > 1.5 {
-                auto.capture_once(&mut commands, "character".into());
+            // Allow DressUpPreview booth ~2s to bake the live 3D dressed paperdoll before screenshot.
+            if auto.wait > 2.2 {
+                auto.capture_once(&mut commands, "inventory".into());
             }
-            if auto.wait > 2.5 {
+            if auto.wait > 3.0 {
+                next.set(Phase::Playing);
+                auto.wait = 0.0;
+            }
+        }
+        Phase::SkillTree => {
+            if auto.wait > 1.5 {
+                auto.capture_once(&mut commands, "tree".into());
+            }
+            if auto.wait > 2.2 {
                 next.set(Phase::Playing);
                 auto.wait = 0.0;
             }

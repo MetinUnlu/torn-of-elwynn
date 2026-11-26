@@ -20,7 +20,11 @@ const FIELD_VIRTUAL_ITEM_DISPLAY: u16 = 37;
 const FIELD_VIRTUAL_ITEM_INFO: u16 = 40;
 const FIELD_AURA: u16 = 47;
 const FIELD_AURAFLAGS: u16 = 95;
+const FIELD_UNIT_NPC_FLAGS: u16 = 147;
+const FIELD_UNIT_FLAGS: u16 = 46;
 const FIELD_BYTES_2: u16 = 164;
+const FIELD_PLAYER_BYTES: u16 = 193;
+const FIELD_PLAYER_BYTES_2: u16 = 194;
 
 /// `FactionTemplate.dbc`: friendly to players, and the hostile monster template.
 pub(super) const FACTION_FRIENDLY: u32 = 35;
@@ -112,6 +116,68 @@ pub(super) fn spawn_unit(commands: &mut Commands, spec: &UnitSpec, pos: Vec3, ya
         .id()
 }
 
+/// Local mod: spawn a dressed character (`EntityKind::Player`) so worn armor, legs, helms,
+/// tabards and weapons composite and re-dress live as gear changes.
+pub(super) struct PlayerSpec<'a> {
+    pub serial: u64,
+    pub display: u32,
+    pub scale: f32,
+    pub level: u32,
+    pub faction: u32,
+    pub bytes0: u32,
+    pub player_bytes: u32,
+    pub player_bytes2: u32,
+    pub sheath: u8,
+    pub npc_flags: u32,
+    pub unit_flags: u32,
+    pub visible_items: &'a [(u16, u32)],
+    pub run_entity: bool,
+}
+
+/// Local mod: spawn a player-model entity (`EntityKind::Player`).
+pub(super) fn spawn_player(
+    commands: &mut Commands,
+    spec: &PlayerSpec,
+    pos: Vec3,
+    yaw: f32,
+) -> Entity {
+    let guid = spec.serial.max(1);
+    let mut pairs: Vec<(u16, u32)> = vec![
+        (0, guid as u32),
+        (1, (guid >> 32) as u32),
+        (2, 0x19),
+        (4, spec.scale.to_bits()),
+        (FIELD_HEALTH, 100),
+        (FIELD_MAX_HEALTH, 100),
+        (FIELD_LEVEL, spec.level),
+        (FIELD_FACTION, spec.faction),
+        (FIELD_BYTES_0, spec.bytes0),
+        (FIELD_UNIT_FLAGS, spec.unit_flags),
+        (FIELD_UNIT_NPC_FLAGS, spec.npc_flags),
+        (FIELD_BYTES_2, u32::from(spec.sheath)),
+        (FIELD_PLAYER_BYTES, spec.player_bytes),
+        (FIELD_PLAYER_BYTES_2, spec.player_bytes2),
+    ];
+    pairs.extend_from_slice(spec.visible_items);
+    let mut ec = commands.spawn((
+        Guid(guid),
+        NetEntity {
+            kind: benilla_protocol::EntityKind::Player,
+            display_id: Some(spec.display),
+            scale: spec.scale,
+        },
+        ObjectStore(ObjectFields::from_pairs(&pairs)),
+        crate::creature_anim::MovementState::default(),
+        crate::net::ScriptedFacing,
+        Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(yaw)),
+        Visibility::default(),
+    ));
+    if spec.run_entity {
+        ec.insert(RunEntity);
+    }
+    ec.id()
+}
+
 /// Spawn a generic GameObject showing `GameObjectDisplayInfo` row `display`.
 pub(super) fn spawn_object(
     commands: &mut Commands,
@@ -119,6 +185,21 @@ pub(super) fn spawn_object(
     display: u32,
     scale: f32,
     pos: Vec3,
+) -> Entity {
+    let e = spawn_prop(commands, serial, display, scale, pos, 0.0);
+    commands.entity(e).insert(RunEntity);
+    e
+}
+
+/// Local mod: spawn a static world prop GameObject with yaw rotation (not tied to [`RunEntity`],
+/// so zone scenery persists across menu and run restarts until the stage changes).
+pub(super) fn spawn_prop(
+    commands: &mut Commands,
+    serial: u64,
+    display: u32,
+    scale: f32,
+    pos: Vec3,
+    yaw: f32,
 ) -> Entity {
     let guid = HIGH_GAMEOBJECT | serial;
     let pairs = [
@@ -139,9 +220,8 @@ pub(super) fn spawn_object(
                 scale,
             },
             ObjectStore(ObjectFields::from_pairs(&pairs)),
-            Transform::from_translation(pos),
+            Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(yaw)),
             Visibility::default(),
-            RunEntity,
         ))
         .id()
 }
@@ -151,6 +231,20 @@ pub(super) fn kill_unit(store: &mut ObjectStore) {
     store
         .0
         .merge(ObjectFields::from_pairs(&[(FIELD_HEALTH, 0)]));
+}
+
+/// Local mod: restore unit health field on resurrect in Town so Death animation clears.
+pub(super) fn revive_unit(store: &mut ObjectStore) {
+    store
+        .0
+        .merge(ObjectFields::from_pairs(&[(FIELD_HEALTH, 100)]));
+}
+
+/// Local mod: update a live unit's displayed level field (used by the Dev/Admin panel).
+pub(super) fn set_unit_level(store: &mut ObjectStore, level: u32) {
+    store
+        .0
+        .merge(ObjectFields::from_pairs(&[(FIELD_LEVEL, level)]));
 }
 
 /// A dynamic object, as a ground spell's server would place it: the dest-effect systems arm the

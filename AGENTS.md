@@ -4,6 +4,8 @@
 game by Aethus, running on the benilla engine. The goal is a Path of Exile / Diablo-style game in the
 WoW setting, played locally by the owner and their brother (no multiplayer yet).
 
+> **Game Design & Roadmap**: See [`VISION.md`](VISION.md) for the full ARPG design bible (separate Northshire town hub, 60–80 pack highways, STR/AGI/INT + temporary item scaling, 180-node skill tree, 3D paperdoll inventory, PoE support gems, and roadmap).
+
 ## Ground rules
 
 - **Local only.** Never push to `origin`, never open PRs (the PR/`main`/realm process in the upstream section below
@@ -11,8 +13,11 @@ WoW setting, played locally by the owner and their brother (no multiplayer yet).
 - **Never modify, extract-and-redistribute or publish WoW data.** The game reads Blizzard's MPQs at
   runtime from `..\Data`; that folder stays untouched. Don't claim the data; don't ship it.
 - Keep changes in `crates/benilla-app/src/survivors/` (prefer new files) and mark them with a
-  `Local mod:` comment. Touch engine crates only when needed (one so far, see below).
-- The owner is new to game dev (data scientist / full-stack). Explain simply; show screenshots.
+  `Local mod:` comment. Touch engine crates only when needed (two so far, see below).
+- The owner is new to game dev (data scientist / full-stack) and is exploring ideas collaboratively
+  with AI: do not treat every request as rigid spec — fill in missing gameplay/UX details, fix
+  rough edges proactively, and gently suggest improvements or push back when something will play
+  better. Explain simply; show screenshots.
 
 ## Folder layout (`D:\Games\AzerothSurvivors\`)
 
@@ -24,12 +29,33 @@ WoW setting, played locally by the owner and their brother (no multiplayer yet).
 | `azeroth-survivors-re\` | this repo (clone of github.com/OutThisLife/azeroth-survivors-re). |
 | `azeroth-survivors-re\benilla-config\` | **our** build's settings (git-ignored), seeded from the original. |
 
-## Build and run (Windows, Git Bash)
+## Build and run (Windows)
 
-```bash
-export PATH="$HOME/.cargo/bin:$PATH"          # cargo is installed but not on PATH by default
-cargo build --profile play -p warcraft-survivors   # first build ~17 min; after a change ~1-5 min
+```powershell
+$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+cargo build --profile play -p warcraft-survivors              # the build we play and test (incremental)
+cargo test  --profile play --lib -p benilla-app survivors::   # the mod's unit tests
 ```
+
+**Stay on the `play` profile for everything.** Each Cargo profile keeps its own full set of
+compiled files (`target\play\`, `target\debug\`, ...). `target\play\` is already built, so a
+change to the mod recompiles only `benilla-app` and the launcher (about 1–5 minutes).
+
+- **Never drop `--profile play`** (plain `cargo build`, `cargo test`, `cargo run`): that switches to
+  the `dev` profile, whose `target\debug\` starts empty, so all ~600 crates compile from scratch.
+  This repo builds dependencies at `opt-level = 3` even in `dev`, plus debug info, so that cold
+  build takes as long as the first full build or longer (a 50+ minute run on 2026-11-26 was this).
+- **Always pass `--lib` to `cargo test`**: without it Cargo also compiles 18 integration test
+  programs (`auction_frame`, `mail_frame`, ...) that link the whole engine and contain no mod tests.
+- **Don't touch `rustflags`, the linker, `Cargo.toml` profiles or the toolchain casually.** Any
+  change there invalidates every compiled crate in every profile: the next build is a full one
+  again (~15 min or more). On 2026-11-26 `.cargo/config.toml` gained
+  `linker=rust-lld` (17:09) and that, plus the profile switch above, caused the rebuilds. It has
+  since been rebuilt with that setting, so leave it as is unless it breaks linking.
+- `cargo check` also uses the `dev` profile, and its first run walks every crate too. Prefer
+  `cargo build --profile play`, which checks the code and gives you the exe at the same time.
+- Builds are CPU-bound: close heavy apps (Docker/WSL, torrents) if they crawl. On 2026-11-26
+  Windows Explorer was also using about 2.5 cores; restarting it in Task Manager helps.
 
 Play it: `.\play-mod.ps1` (PowerShell, from the repo root). It sets `WOW_DATA=..\Data` and runs
 `target\play\warcraft-survivors.exe`. Settings live in `.\benilla-config\` (start zone in
@@ -90,37 +116,66 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
    tree; tooltips via `hud::TipFor::{Gear, Skill, Bag, Node}` (`item_tip`, `node_tip` in `hud.rs`).
 8. `HERO_SCALE` constant in `hero.rs` (the 10x giant test worked; it's 1.0 now).
 9. `play-mod.ps1` launcher; `CONTROLS.md` updated.
+10. **Hero & mobility collision** (`hero.rs`, `mobility.rs`): `drive_hero` moves a cached hero
+    capsule (`HERO_COLLISION_RADIUS = 0.45`, height `CAPSULE_HEIGHT`) through the engine's
+    `player::mover::grounded_step` / `airborne_step` (step-up, slopes, wall sliding, real landing
+    on WMO floors/porches/props, jump arcs preserved past `ground_clamp_creatures`). Blink and
+    Charge trace forward at chest height so they stop in front of walls/fences/trees.
+11. **Monster collision & steering** (`enemies.rs`, `auto.rs`): moving enemies sweep a waist-high
+    sphere with `WorldCollision::cast_body` (zero casts when idle), slide along walls, and pick a
+    clear left/right steering angle via short `ray_body` probes when blocked head-on. `spawn_enemies`
+    rejects spots inside solids or under roofs (`faces_near_body` + down-ray). Auto mode adds a
+    detour turn if held up by a fence or rock.
+12. **Camera collision** (`hero.rs` `place_camera`): `WorldCollision::cast_camera` snaps the boom
+    in immediately before walls, roofs, rocks and tree trunks, and eases smoothly back out once clear.
+13. **Zone layouts & custom props** (`layout.rs`, `units.rs`, `mod-layouts/elwynn_forest.txt`):
+    editable per-zone layout files (`prop`, `hide`, `hide_id` in WoW offsets from zone centre, with
+    Elwynn embedded as fallback and live disk override). Verified that `GameObject`s with M2
+    collision meshes automatically get static colliders from `entities::attach`; `strip_pickup_colliders`
+    removes colliders from loot drops (`GoldPilesmall01`, `Sack01`, `TreasureChest01`) so pickups
+    never block movement.
+14. **Engine hooks (`benilla-world`)**:
+    - `crates/benilla-world/src/terrain_stream.rs`: optional `DoodadFilter` resource (`DoodadClearing`
+      discs + `(map, unique_id)` set) checked before `register_doodad` so chosen existing doodads
+      spawn neither meshes nor colliders (WoW data untouched).
+    - `CanopyOccluders` (`terrain_stream.rs` + `terrain_stream/spawn/mod.rs`): records approximate
+      crown cylinders for tall leafy trees so `place_camera` pulls in below overhanging leaves.
+15. **Dev / Admin panel** (`admin.rs`, `F1`): modal 3-column dev panel while paused — Hero tools
+    (`+1/+5 Level`, `+1/+5 Skill Pt`, `Full Heal`, `+250 Gold`, `God Mode`, `Teleport to Zone Center`),
+    Monster tools (`Lv -5/-1/Reset/+1/+5` scaling live & future spawns' level/HP/damage, `Respawn Camps`,
+    `Spawn Boss`, `Clear All`), World/Drops (`Drop Loot Pack`, live `Reload Layout`), plus a full
+    **All Gear Items** catalog (5 rarities + every slot/base) and **Class Skills** catalog with tooltips.
+16. **Menu zone filter & drop-rate tweak** (`menu.rs`, `items.rs`): menu lists only zones whose
+    centre ADT exists in `Data` (the 6 loadable zones under trimmed data); `GEAR_CHANCE` / `SKILL_CHANCE`
+    tuned to `8%` / `2.5%`.
+17. **Visible live character gear & class starter outfits** (`wardrobe.rs`, `units.rs`, `hero.rs`,
+    `items.rs`): hero spawns as `EntityKind::Player` (`ChrRaces.dbc` body models) with verified
+    `ItemDisplayInfo` synthetic entries seeded into `crate::items::Items`. Every class starts fully
+    dressed (Plate/Mail/Leather/Cloth + pants + weapons/shields), and equipping/unequipping Helm,
+    Chest, Hands, Feet, or Weapon re-dresses the 3D character live in-place (`redress_player_looks`).
+18. **ARPG Town Sanctuary + Single-Path Road Loop** (`town.rs`, `layout.rs`, `enemies.rs`, `hud.rs`,
+    `mod-layouts/elwynn_forest.txt`): runs start in peaceful **Town Sanctuary** (Goldshire cobblestone
+    square) with a glowing **Map Portal**, dressed **Quartermaster Merchant** (buy/sell/restock/gamble),
+    and 36-slot **Stash Chest** (`[E]` to interact). Entering the portal teleports to the crafted
+    single-path Elwynn road with roadside props, 4 curated packs, and an End Boss; slaying the Boss
+    opens the **Exit Portal** to Tier N+1. Press **`T`** (or click **Recall Town**) anytime on the road
+    to warp back to Town at full HP; dying offers **Respawn in Town** keeping gear, gold, and stash.
 
 ## Known issues / not verified
 
-- Clicking in the character screen (equip / take off / sell / take node) was **not** tested by hand.
-- Ground drop models (sack, chest, gold pile) not seen in a screenshot yet.
-- Skills may drop too often (4 extra in the first minute of one run).
-- The free camera often ends up inside tree canopies (no camera collision yet).
+- Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.
 - Some humanoid enemies (Defias) look naked: their clothing textures are missing from the data.
 - Early game is easy for a ranged Mage (the test hero was never hit).
 - The 15-minute victory timer (`data::VICTORY_SECS`) is still on.
-- The menu still lists zones that can't load.
 
-## Next step (agreed with the owner): collision and map paths
+## Next steps
 
-The engine has full WoW world collision that survivors mode never uses. The hero only follows
-`terrain_height_under`, so he walks through trees, fences and houses.
-
-1. **Hero collision**: in `hero.rs` `drive_hero` (~lines 186-290) move with
-   `benilla_world::collision::WorldCollision::slide_body` (see `crates/benilla-world/src/collision.rs`;
-   `body_filter`, `MoveAndSlideConfig`), using a capsule about `HERO_RADIUS`. Elwynn/Goldshire's
-   fences, houses and trunks then make natural paths.
-2. **Monster collision**: cheaper casts (`cast_body`/`ray_body`) in `enemies.rs` `move_enemies`;
-   watch performance with ~40 enemies. Maybe steer around blockers rather than full slide.
-3. **Camera**: `cast_camera` in `place_camera` to pull in before walls; consider fading canopies.
-4. **Own props**: `units::spawn_object(display id)` with the ids above, placed from a small layout
-   file per zone (a new data file, not WoW data). Check whether GameObjects get colliders.
-5. **Hide existing doodads** in chosen spots via a filter in the world's doodad spawner (code-side,
-   data untouched).
-
-After that: balancing, a skill-drop rate tweak, hiding unloadable zones in the menu, and maybe
-replacing the 15-minute timer with zone goals.
+1. **Playtest / auto-mode screenshot check** of Elwynn collision, camera pull-in, Goldshire gate,
+   and custom props (remember to ask the owner before popping up the window). Tune Elwynn prop
+   positions in `mod-layouts/elwynn_forest.txt` if needed, and add layout files for Westfall,
+   Duskwood, etc.
+2. **Balancing & polish**: tweak skill-drop rate, tune early enemy threat, hide unloadable zones in
+   the menu, and consider replacing the 15-minute victory timer with zone goals.
 
 ---
 

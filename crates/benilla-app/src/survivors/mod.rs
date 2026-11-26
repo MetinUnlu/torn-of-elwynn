@@ -5,21 +5,26 @@
 //! off ([`crate::run_mode::CaptureMode`]).
 
 mod abilities;
+mod admin;
 mod auto;
 mod cards;
 mod data;
 mod enemies;
 mod fill;
+mod gems;
 mod grade;
 mod hero;
 mod hud;
 mod items;
+mod layout;
 mod menu;
 mod minimap;
 mod mobility;
 mod sheet;
+mod town;
 mod tree;
 mod units;
+mod wardrobe;
 
 use benilla_world::schedule::WorldStage;
 use bevy::prelude::*;
@@ -48,16 +53,23 @@ impl Plugin for SurvivorsPlugin {
             .init_resource::<Selection>()
             .init_resource::<Run>()
             .init_resource::<hero::CamRig>()
+            .init_resource::<hero::HeroCapsule>()
             .init_resource::<hero::AimPoint>()
             .init_resource::<abilities::PendingHits>()
             .init_resource::<enemies::Spawner>()
             .init_resource::<hud::Offer>()
             .init_resource::<cards::PendingPick>()
+            .init_resource::<admin::AdminState>()
+            .init_resource::<sheet::SheetState>()
+            .init_resource::<tree::SkillTreeState>()
+            .init_resource::<town::Stash>()
+            .init_resource::<town::MerchantStock>()
+            .init_resource::<town::NearbyInteractable>()
             .add_message::<abilities::Hit>()
             .add_message::<enemies::Loot>()
             .add_plugins(bevy::ui_render::UiMaterialPlugin::<hud::SweepUiMaterial>::default())
             .add_plugins(bevy::ui_render::UiMaterialPlugin::<fill::FillMaterial>::default())
-            .add_systems(Startup, hud::setup_hud)
+            .add_systems(Startup, (hud::setup_hud, layout::load_zone_layouts))
             .add_systems(Update, hero::daylight)
             .add_systems(
                 Update,
@@ -94,12 +106,26 @@ impl Plugin for SurvivorsPlugin {
             )
             .add_systems(
                 Update,
-                (enemies::reap_dead, enemies::still_gems).after(WorldStage::Input),
+                (
+                    enemies::reap_dead,
+                    enemies::still_gems,
+                    layout::strip_pickup_colliders,
+                )
+                    .after(WorldStage::Input),
             )
             .add_systems(
                 Update,
                 (
-                    hero::follow_map,
+                    // Local mod: nested, as a chained tuple holds at most 20 systems.
+                    (
+                        hero::follow_map,
+                        layout::sync_zone_props,
+                        town::sync_town_entities,
+                        town::update_interactables,
+                        wardrobe::register_wardrobe_templates_once,
+                        wardrobe::sync_hero_equipment,
+                    )
+                        .chain(),
                     hud::menu_preview,
                     hud::buttons,
                     hud::keys,
@@ -140,10 +166,62 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(OnEnter(Phase::LevelUp), (pause, hud::roll_offer))
             .add_systems(OnEnter(Phase::Paused), pause)
             .add_systems(OnEnter(Phase::Character), pause)
-            .add_systems(Startup, sheet::setup_sheet.after(hud::setup_hud))
+            .add_systems(OnEnter(Phase::SkillTree), pause)
+            .add_systems(OnEnter(Phase::Admin), pause)
+            .add_systems(OnEnter(Phase::Merchant), pause)
+            .add_systems(OnEnter(Phase::GemVendor), pause)
+            .add_systems(OnEnter(Phase::Stash), pause)
+            .add_systems(
+                Startup,
+                (
+                    sheet::setup_sheet,
+                    tree::setup_skill_tree,
+                    admin::setup_admin,
+                    town::setup_town_ui,
+                )
+                    .after(hud::setup_hud),
+            )
             .add_systems(
                 Update,
-                (sheet::sheet_keys, sheet::sheet_clicks, sheet::build_sheet)
+                (
+                    sheet::sheet_keys,
+                    sheet::sheet_clicks,
+                    sheet::sync_paperdoll_preview,
+                    sheet::build_sheet,
+                )
+                    .chain()
+                    .after(hud::keys)
+                    .before(hud::fill_icons),
+            )
+            .add_systems(
+                Update,
+                (
+                    tree::skill_tree_keys,
+                    tree::skill_tree_input,
+                    tree::build_skill_tree,
+                )
+                    .chain()
+                    .after(hud::keys)
+                    .before(hud::fill_icons),
+            )
+            .add_systems(
+                Update,
+                (admin::admin_keys, admin::admin_clicks, admin::build_admin)
+                    .chain()
+                    .after(hud::keys)
+                    .before(hud::fill_icons),
+            )
+            .add_systems(
+                Update,
+                (
+                    town::shop_keys,
+                    town::merchant_clicks,
+                    town::gem_vendor_clicks,
+                    town::stash_clicks,
+                    town::build_merchant,
+                    town::build_gem_vendor,
+                    town::build_stash,
+                )
                     .chain()
                     .after(hud::keys)
                     .before(hud::fill_icons),
@@ -170,8 +248,26 @@ pub(super) enum Phase {
     LevelUp,
     Paused,
     GameOver,
-    /// The character screen: gear, skills, bag and the passive tree, the run paused.
+    /// The character & 3D paperdoll inventory screen (`I` / `Tab`), the run paused.
     Character,
+    /// Local mod: Separate 180-node Passive Skill Tree screen (`P` / `K`), the run paused.
+    SkillTree,
+    /// Local mod: Dev/Admin panel (`F1`), the run paused.
+    Admin,
+    /// Local mod: Quartermaster Merchant shop (`E`), the run paused.
+    Merchant,
+    /// Local mod: Arcanist Lyra Support Gem Vendor (`E`), the run paused.
+    GemVendor,
+    /// Local mod: Stash Chest (`E`), the run paused.
+    Stash,
+}
+
+/// Local mod: whether the hero is in the safe Town Sanctuary or pushing a linear Road Tier.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(super) enum AreaMode {
+    #[default]
+    Town,
+    Road { tier: u32 },
 }
 
 /// Everything spawned for a run, despawned when the next begins.
@@ -236,7 +332,7 @@ impl Owned {
     }
 }
 
-/// The hero's derived numbers, from the base and the passives.
+/// The hero's derived numbers, from the base, attributes, gear, passives and passive tree.
 #[derive(Clone, Copy)]
 pub(super) struct Stats {
     pub might: f32,
@@ -249,6 +345,34 @@ pub(super) struct Stats {
     pub growth: f32,
     pub armor: f32,
     pub crit: f32,
+    // Local mod: ARPG primary attributes & expanded combat/elemental amplifiers.
+    pub strength: f32,
+    pub agility: f32,
+    pub intelligence: f32,
+    pub damage: f32,
+    pub reach: f32,
+    pub spell_amp: f32,
+    pub crit_mult: f32,
+    pub double_hit: f32,
+    pub fire_amp: f32,
+    pub frost_amp: f32,
+    pub shadow_amp: f32,
+    pub holy_amp: f32,
+    pub nature_amp: f32,
+    pub phys_amp: f32,
+}
+
+impl Stats {
+    pub(super) fn school_amp(&self, school: gems::DamageSchool) -> f32 {
+        match school {
+            gems::DamageSchool::Physical => self.phys_amp,
+            gems::DamageSchool::Fire => self.fire_amp * self.spell_amp,
+            gems::DamageSchool::Frost => self.frost_amp * self.spell_amp,
+            gems::DamageSchool::Shadow => self.shadow_amp * self.spell_amp,
+            gems::DamageSchool::Holy => self.holy_amp * self.spell_amp,
+            gems::DamageSchool::Nature => self.nature_amp * self.spell_amp,
+        }
+    }
 }
 
 pub(super) const BASE_HP: f32 = 120.0;
@@ -260,16 +384,19 @@ pub(super) const BASE_MAGNET: f32 = 4.5;
 pub(super) struct Run {
     pub class: &'static ClassDef,
     pub race: u8,
+    pub sex: u8,
     pub elapsed: f32,
     pub kills: u32,
     /// Gold picked up this run.
     pub gold: u32,
     /// Worn gear, slotted skills and the bag.
     inv: items::Inventory,
-    /// Passive tree nodes taken, a bit each.
-    pub tree: u64,
+    /// Passive tree nodes taken (256-bit bitset for the 180+ node tree).
+    pub tree: [u64; 4],
     /// Passive points not yet spent.
     pub points: u32,
+    /// Currently selected active skill slot (`0..MAX_ABILITIES`) for viewing/socketing Support Gems.
+    pub selected_skill: usize,
     pub level: u32,
     pub xp: f32,
     pub hp: f32,
@@ -297,6 +424,18 @@ pub(super) struct Run {
     pub version: u32,
     /// A centre-screen announcement and its seconds left.
     pub banner: Option<(String, f32)>,
+    /// Local mod: god mode (Dev/Admin panel).
+    pub god_mode: bool,
+    /// Local mod: monster level offset (Dev/Admin panel).
+    pub monster_level_offset: i32,
+    /// Local mod: active area (Town Sanctuary or Road tier).
+    pub area: AreaMode,
+    /// Local mod: current map difficulty tier (1, 2, 3...).
+    pub tier: u32,
+    /// Local mod: whether the current road tier's packs + boss have been seeded.
+    pub road_seeded: bool,
+    /// Local mod: true once the current road tier's Boss is slain (opens Exit Portal).
+    pub road_boss_slain: bool,
 }
 
 impl Default for Run {
@@ -304,12 +443,14 @@ impl Default for Run {
         Self {
             class: &data::CLASSES[0],
             race: 0,
+            sex: 0,
             elapsed: 0.0,
             kills: 0,
-            gold: 0,
+            gold: 150,
             inv: items::Inventory::default(),
-            tree: 0,
+            tree: [0; 4],
             points: 0,
+            selected_skill: 0,
             level: 1,
             xp: 0.0,
             hp: BASE_HP,
@@ -333,12 +474,24 @@ impl Default for Run {
             damage_done: 0.0,
             version: 0,
             banner: None,
+            god_mode: false,
+            monster_level_offset: 0,
+            area: AreaMode::Town,
+            tier: 1,
+            road_seeded: false,
+            road_boss_slain: false,
         }
     }
 }
 
 impl Run {
     pub fn stats(&self) -> Stats {
+        let (base_str, base_agi, base_int) = match self.class.id {
+            1 | 2 => (18.0, 10.0, 8.0),
+            3 | 4 => (10.0, 18.0, 10.0),
+            5 | 8 | 9 => (8.0, 10.0, 20.0),
+            _ => (12.0, 12.0, 16.0),
+        };
         let mut s = Stats {
             might: 1.0,
             max_hp: BASE_HP,
@@ -350,6 +503,20 @@ impl Run {
             growth: 1.0,
             armor: 0.0,
             crit: 0.05,
+            strength: base_str,
+            agility: base_agi,
+            intelligence: base_int,
+            damage: 0.0,
+            reach: 1.0,
+            spell_amp: 1.0,
+            crit_mult: 2.0,
+            double_hit: 0.0,
+            fire_amp: 1.0,
+            frost_amp: 1.0,
+            shadow_amp: 1.0,
+            holy_amp: 1.0,
+            nature_amp: 1.0,
+            phys_amp: 1.0,
         };
         // Tanky classes start tougher, cloth starts quicker.
         match self.class.id {
@@ -370,12 +537,55 @@ impl Run {
                 items::apply(&mut s, node.stat, node.value);
             }
         }
+        // Derive ARPG primary attribute bonuses above baseline 0.
+        s.max_hp += s.strength * 4.0;
+        s.armor += s.strength * 0.25;
+        s.phys_amp += s.strength * 0.015;
+        s.area += s.strength * 0.004;
+
+        s.haste += s.agility * 0.010;
+        s.crit += s.agility * 0.004;
+        s.speed += s.agility * 0.04;
+        s.phys_amp += s.agility * 0.010;
+
+        s.spell_amp += s.intelligence * 0.020;
+        s.growth += s.intelligence * 0.008;
+        s.regen += s.intelligence * 0.12;
+        let elem = s.intelligence * 0.010;
+        s.fire_amp += elem;
+        s.frost_amp += elem;
+        s.shadow_amp += elem;
+        s.holy_amp += elem;
+        s.nature_amp += elem;
         s
     }
 
     pub fn guid(&mut self) -> u64 {
         self.next_guid += 1;
         self.next_guid
+    }
+
+    /// Local mod: grant `n` hero levels, adding passive points and restoring full health.
+    pub(super) fn grant_levels(&mut self, n: u32) {
+        if n == 0 {
+            return;
+        }
+        let before = self.level;
+        self.level += n;
+        self.points += n;
+        self.hp = self.stats().max_hp;
+        self.version += 1;
+        let unlocked = before < mobility::LEARN_LEVEL && self.level >= mobility::LEARN_LEVEL;
+        let msg = if unlocked {
+            if let Some(m) = mobility::for_class(self.class.id) {
+                format!("Level {}! Learned {} (F)", self.level, m.name)
+            } else {
+                format!("Level {}! +{n} passive points (P)", self.level)
+            }
+        } else {
+            format!("Level {}! +{n} passive points (P)", self.level)
+        };
+        self.banner = Some((msg, 3.0));
     }
 }
 
@@ -425,11 +635,12 @@ fn unpause(mut time: ResMut<Time<Virtual>>) {
 /// Back at the menu: everything the last run spawned goes, and the run starts over.
 fn reset_run(
     mut commands: Commands,
-    spawned: Query<Entity, With<RunEntity>>,
+    spawned: Query<Entity, Or<(With<RunEntity>, With<town::ExitPortal>)>>,
     mut run: ResMut<Run>,
     mut pending: ResMut<abilities::PendingHits>,
     mut spawner: ResMut<enemies::Spawner>,
     mut selection: ResMut<Selection>,
+    mut nearby: ResMut<town::NearbyInteractable>,
 ) {
     for e in &spawned {
         commands.entity(e).despawn();
@@ -442,6 +653,7 @@ fn reset_run(
     };
     pending.0.clear();
     *spawner = enemies::Spawner::default();
+    nearby.0 = None;
     // The preview hero is respawned for the look still picked.
     selection.version += 1;
 }

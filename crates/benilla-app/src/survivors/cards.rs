@@ -34,6 +34,14 @@ pub(super) enum Rarity {
 }
 
 impl Rarity {
+    pub(super) const ALL: [Self; 5] = [
+        Self::Common,
+        Self::Uncommon,
+        Self::Rare,
+        Self::Epic,
+        Self::Legendary,
+    ];
+
     pub(super) fn color(self) -> Color {
         match self {
             Self::Common => COMMON,
@@ -44,7 +52,7 @@ impl Rarity {
         }
     }
 
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Self::Common => "Common",
             Self::Uncommon => "Uncommon",

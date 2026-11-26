@@ -3,6 +3,8 @@
 
 use std::collections::HashMap;
 
+use avian3d::prelude::Collider;
+use benilla_world::collision::WorldCollision;
 use benilla_world::rig_anim::GlobalSeqDrive;
 use benilla_world::world_point::WorldPoint;
 use bevy::prelude::*;
@@ -41,6 +43,10 @@ pub(super) struct Enemy {
     pub home: Vec3,
     /// Awake and hunting the hero; asleep, it holds its ground.
     pub aggro: bool,
+    /// Local mod: obstacle-steering sign (`-1.0` left, `+1.0` right, `0.0` straight).
+    pub steer: f32,
+    /// Local mod: seconds remaining on the current obstacle-steering turn.
+    pub steer_t: f32,
 }
 
 /// How near the hero gets before a camp wakes; a wounded camp hears from further.
@@ -60,17 +66,72 @@ pub(super) struct Dot {
 #[derive(Component)]
 pub(super) struct Dying(f32);
 
+/// Local mod: one monster pack placed along the long combat highway, streamed in as the hero nears.
+#[derive(Clone, Debug)]
+pub(super) struct RoadPack {
+    pub pos: Vec3,
+    pub count: usize,
+    pub elite: bool,
+    pub spawned: bool,
+    pub camp_id: Option<u32>,
+    pub cleared: bool,
+}
+
 #[derive(Resource, Default)]
 pub(super) struct Spawner {
     timer: f32,
     camps: Vec<Camp>,
     next_camp: u32,
+    /// Local mod: queued by the Dev/Admin panel to spawn a boss camp immediately.
+    boss_request: bool,
+    /// Local mod: 60-80 highway packs sampled along the road, streamed within 85 yd of hero.
+    pub packs: Vec<RoadPack>,
+    pub boss_pos: Vec3,
+    pub boss_spawned: bool,
+}
+
+impl Spawner {
+    /// Local mod: clear tracked camps and reset spawn timer so fresh packs spawn on the next tick.
+    pub(super) fn clear_camps(&mut self) {
+        self.camps.clear();
+        self.packs.clear();
+        self.boss_spawned = false;
+        self.timer = 0.0;
+    }
+
+    /// Local mod: queue a boss camp spawn immediately.
+    pub(super) fn request_boss(&mut self) {
+        self.boss_request = true;
+        self.timer = 0.0;
+    }
+}
+
+/// Local mod: monster level after applying tier scaling (+2 levels per tier) and Dev/Admin offset.
+pub(super) fn effective_level_for_run(base: u32, run: &Run) -> u32 {
+    let tier_off = (run.tier.saturating_sub(1) as i32) * 2;
+    effective_level(base, run.monster_level_offset + tier_off)
+}
+
+/// Local mod: HP and damage multiplier for the current run's tier + Dev/Admin offset.
+pub(super) fn run_stat_mult(run: &Run) -> f32 {
+    let tier_off = (run.tier.saturating_sub(1) as i32) * 2;
+    level_stat_mult(run.monster_level_offset + tier_off)
+}
+
+/// Local mod: monster level after applying the Dev/Admin level offset.
+pub(super) fn effective_level(base: u32, offset: i32) -> u32 {
+    (base as i32 + offset).clamp(1, 99) as u32
+}
+
+/// Local mod: HP and damage multiplier from the Dev/Admin monster level offset (+12% per level).
+pub(super) fn level_stat_mult(offset: i32) -> f32 {
+    1.12_f32.powi(offset.clamp(-20, 40))
 }
 
 /// A pack standing guard somewhere in the battleground.
 struct Camp {
     id: u32,
-    pos: Vec3,
+    _pos: Vec3,
 }
 
 /// An enemy died here, worth this much.
@@ -128,6 +189,8 @@ fn spawn_enemy(
     camp: u32,
 ) {
     let scale = data::hp_scale(run.elapsed);
+    let lv_mult = run_stat_mult(run);
+    let level = effective_level_for_run(def.level, run);
     let serial = run.guid();
     let e = units::spawn_unit(
         commands,
@@ -135,7 +198,7 @@ fn spawn_enemy(
             serial,
             display: def.display,
             scale: def.scale,
-            level: def.level,
+            level,
             faction: units::FACTION_MONSTER,
             bytes0: 1 << 8,
             weapons: &[],
@@ -144,14 +207,14 @@ fn spawn_enemy(
         pos,
         yaw_toward(face - pos),
     );
-    let hp = def.hp * scale;
+    let hp = def.hp * scale * lv_mult;
     commands.entity(e).insert((
         Enemy {
             def,
             hp,
             max_hp: hp,
             speed: def.speed,
-            damage: def.damage * data::damage_scale(run.elapsed),
+            damage: def.damage * data::damage_scale(run.elapsed) * lv_mult,
             radius: radius_for(def),
             xp: def.xp,
             boss,
@@ -168,24 +231,127 @@ fn spawn_enemy(
             camp,
             home: pos,
             aggro: false,
+            steer: 0.0,
+            steer_t: 0.0,
         },
         Marks::debuffs(),
     ));
 }
 
-fn ground(world: &WorldPoint, mut p: Vec3, fallback: f32) -> Vec3 {
-    p.y = world.terrain_height_under(p).unwrap_or(fallback);
-    p
+/// Local mod: check whether a candidate spawn spot is on open ground (not inside a tree trunk,
+/// rock, fence, prop, or under a building roof) and return its grounded world position.
+fn clear_ground_spot(
+    collision: &WorldCollision,
+    world: &WorldPoint,
+    p: Vec3,
+    radius: f32,
+) -> Option<Vec3> {
+    let terrain_y = world.terrain_height_under(p)?;
+    // Reject spots directly under a roof or on top of a tall boulder/wagon.
+    let sky = Vec3::new(p.x, terrain_y + 10.0, p.z);
+    if let Some(hit) = collision.ray_body(sky, Dir3::NEG_Y, 12.0) {
+        let hit_y = sky.y - hit.distance;
+        if hit_y > terrain_y + 1.5 {
+            return None;
+        }
+    }
+    let y = hero::surface_height_near(collision, world, p, terrain_y);
+    // Reject spots overlapping a steep wall, tree trunk, fence, or crate at body height.
+    let faces = collision.faces_near_body(
+        Vec3::new(p.x, y + 1.1, p.z),
+        Vec3::new(radius, 0.65, radius),
+        4,
+    );
+    if faces.iter().any(|f| f.normal.y < hero::WALKABLE_COS) {
+        return None;
+    }
+    Some(Vec3::new(p.x, y, p.z))
 }
 
-/// How many camps stand in a battleground at once: more room, more camps.
-fn camp_target(leash: f32) -> usize {
-    ((leash / 15.0) as usize).clamp(3, 10)
+/// Local mod: choose left (`-1.0`) or right (`+1.0`) around a blocker using two short rays at ±55°.
+fn pick_steer_side(collision: &WorldCollision, pos: Vec3, dir: Vec3, wall_normal: Vec3) -> f32 {
+    const PROBE_DIST: f32 = 3.5;
+    let angle = 55.0_f32.to_radians();
+    let origin = pos + Vec3::Y * 1.1;
+    let probe = |sign: f32| -> f32 {
+        let rot = Quat::from_rotation_y(sign * angle) * dir;
+        let Ok(ray_dir) = Dir3::new(flat(rot)) else {
+            return 0.0;
+        };
+        collision
+            .ray_body(origin, ray_dir, PROBE_DIST)
+            .filter(|h| h.normal.y < hero::WALKABLE_COS)
+            .map_or(PROBE_DIST, |h| h.distance)
+    };
+    let left_clear = probe(-1.0);
+    let right_clear = probe(1.0);
+    if (left_clear - right_clear).abs() > 0.35 {
+        if right_clear > left_clear {
+            1.0
+        } else {
+            -1.0
+        }
+    } else {
+        // Tie-break: follow the wall tangent that turns least away from our travel direction.
+        if dir.cross(wall_normal).y >= 0.0 {
+            1.0
+        } else {
+            -1.0
+        }
+    }
 }
 
-/// Camps stand guard around the battleground, each asleep until the hero comes near. A cleared
-/// camp is replaced somewhere out of sight, so there is always a next pack to hunt. On the old
-/// boss clock ([`data::BOSS_EVERY_SECS`]) one of the zone's bosses makes camp, in order.
+/// Local mod: move one enemy horizontally by `disp` against world collision using a waist-high
+/// sphere sweep, sliding along walls and setting a steer turn when blocked head-on.
+/// Idle enemies (`disp` near zero) run zero spatial queries.
+fn step_enemy_collision(
+    collision: &WorldCollision,
+    pos: Vec3,
+    disp: Vec3,
+    radius: f32,
+    steer: &mut f32,
+    steer_t: &mut f32,
+) -> Vec3 {
+    let disp_len = disp.length();
+    if disp_len <= 1e-4 {
+        return pos;
+    }
+    let col_r = (radius * 0.7).clamp(0.35, 1.0);
+    let sphere = Collider::sphere(col_r);
+    let lift = Vec3::Y * (col_r + 0.55);
+    let Some(hit) = collision.cast_body(&sphere, pos + lift, disp, 0.02) else {
+        return pos + disp;
+    };
+    if hit.normal1.y >= hero::WALKABLE_COS {
+        return pos + disp;
+    }
+    let dir = disp / disp_len;
+    let mut cur = pos + dir * hit.distance;
+    let rem_frac = (1.0 - hit.distance / disp_len).clamp(0.0, 1.0);
+    let rem = disp * rem_frac;
+    let n = flat(hit.normal1).normalize_or_zero();
+    let into = rem.dot(n);
+    let slide = if into < 0.0 { rem - n * into } else { rem };
+    if slide.length() > 1e-4 {
+        match collision.cast_body(&sphere, cur + lift, slide, 0.02) {
+            Some(h2) if h2.normal1.y < hero::WALKABLE_COS => {
+                cur += slide.normalize() * h2.distance;
+            }
+            _ => cur += slide,
+        }
+    }
+    // Head-on or steep glance against a blocker: commit to steering around it.
+    if n != Vec3::ZERO && dir.dot(-n) > 0.35 {
+        if *steer == 0.0 || *steer_t <= 0.0 {
+            *steer = pick_steer_side(collision, cur, dir, n);
+        }
+        *steer_t = 0.8;
+    }
+    cur
+}
+
+/// Local mod: Town Sanctuary is peaceful; on the linear Road, seed the curated packs along the
+/// waypoints plus the Boss guarding the end clearing once terrain colliders are attached.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn spawn_enemies(
     mut commands: Commands,
@@ -194,22 +360,24 @@ pub(super) fn spawn_enemies(
     mut rng: ResMut<Rng>,
     mut spawner: ResMut<Spawner>,
     selection: Res<Selection>,
+    layouts: Res<super::layout::ZoneLayouts>,
     hero: Query<&Transform, With<Hero>>,
     enemies: Query<&Enemy>,
     world: WorldPoint,
+    collision: WorldCollision,
 ) {
     let Ok(h) = hero.single() else { return };
-    if run.dead_t.is_some() {
+    if run.dead_t.is_some() || matches!(run.area, super::AreaMode::Town) {
         return;
     }
     spawner.timer -= time.delta_secs();
-    if spawner.timer > 0.0 {
+    if spawner.timer > 0.0 && run.road_seeded && !spawner.boss_request {
         return;
     }
     spawner.timer = 0.5;
     let hpos = h.translation;
-    let map = selection.stage_def();
-    let center = hero::arena(map);
+    let stage = selection.stage.min(data::MAPS.len() - 1);
+    let map = &data::MAPS[stage];
 
     // A camp with nobody left standing is cleared.
     let mut alive: HashMap<u32, usize> = HashMap::new();
@@ -219,74 +387,216 @@ pub(super) fn spawn_enemies(
     let before = spawner.camps.len();
     spawner.camps.retain(|c| alive.contains_key(&c.id));
     if spawner.camps.len() < before && run.banner.is_none() {
-        run.banner = Some(("Camp cleared!".into(), 2.0));
+        run.banner = Some(("Pack cleared!".into(), 2.0));
     }
 
-    let roster = data::roster(selection.map);
+    let roster = data::roster(stage);
     if roster.enemies.is_empty() {
         return;
     }
-    let want = camp_target(map.leash);
-    // Out of sight of the hero, and apart from each other, scaled down for a small arena.
-    let min_hero = (map.leash * 0.3).clamp(12.0, 35.0);
-    let min_apart = (map.leash * 0.2).clamp(8.0, 22.0);
-    // A boss whose time has come makes camp even when the zone is full.
-    let mut boss_due = (run.bosses as usize) < roster.bosses.len()
-        && run.elapsed >= (run.bosses + 1) as f32 * data::BOSS_EVERY_SECS;
-    let mut tries = 0;
-    while (spawner.camps.len() < want || boss_due) && tries < 40 {
-        tries += 1;
-        let a = rng.range(0.0, std::f32::consts::TAU);
-        let r = map.leash * 0.9 * rng.f32().sqrt();
-        let p = center + Vec3::new(a.cos(), 0.0, a.sin()) * r;
-        if flat(p - hpos).length() < min_hero
-            || spawner
-                .camps
-                .iter()
-                .any(|c| flat(c.pos - p).length() < min_apart)
-        {
-            continue;
+
+    // Mark any spawned highway packs whose monsters are all defeated as cleared.
+    let mut newly_cleared = false;
+    for pack in &mut spawner.packs {
+        if pack.spawned && !pack.cleared {
+            if let Some(cid) = pack.camp_id {
+                if !alive.contains_key(&cid) {
+                    pack.cleared = true;
+                    newly_cleared = true;
+                }
+            }
         }
-        let p = ground(&world, p, hpos.y);
+    }
+    if newly_cleared && run.banner.is_none() {
+        let done = spawner.packs.iter().filter(|p| p.cleared).count();
+        let total = spawner.packs.len();
+        run.banner = Some((format!("Pack cleared ({done}/{total})"), 1.6));
+    }
+
+    // Dev/Admin requested an extra boss pack near the hero.
+    if std::mem::take(&mut spawner.boss_request) && !roster.bosses.is_empty() {
+        let a = rng.range(0.0, std::f32::consts::TAU);
+        let cand = hpos + Vec3::new(a.cos(), 0.0, a.sin()) * 16.0;
+        let spot = clear_ground_spot(&collision, &world, cand, 1.2).unwrap_or(hpos);
         let id = spawner.next_camp;
         spawner.next_camp += 1;
-        let boss = std::mem::take(&mut boss_due);
-        let pool = data::wave_pool(run.elapsed, roster.enemies.len());
-        let n = if boss {
-            4
-        } else {
-            3 + (data::progress(run.elapsed) * 5.0) as usize + rng.index(3)
+        let def = &roster.bosses[(run.bosses as usize) % roster.bosses.len()];
+        spawn_enemy(&mut commands, &mut run, def, spot, spot + Vec3::X, true, id);
+        spawner.camps.push(Camp { id, _pos: spot });
+        run.banner = Some((format!("{} appears nearby!", def.name), 3.0));
+        return;
+    }
+
+    let Some(layout) = layouts.by_map.get(stage) else {
+        return;
+    };
+
+    // First entry on this road tier: plan all 60-80 highway packs along the polyline without
+    // spawning across distant unloaded ADTs upfront.
+    if !run.road_seeded {
+        let start_p = super::town::road_start_pos(stage, &layouts);
+        let boss_p = super::town::boss_pos(stage, &layouts);
+        if world.terrain_height_under(start_p).is_none() {
+            return;
+        }
+        let road_pts: Vec<Vec3> = layout
+            .effective_road_world(map.center)
+            .into_iter()
+            .map(units::wow_to_bevy)
+            .collect();
+        let pack_total = layout.effective_pack_count().max(8);
+
+        // Compute polyline cumulative lengths
+        let mut seg_lens = Vec::with_capacity(road_pts.len());
+        let mut cum = Vec::with_capacity(road_pts.len());
+        let mut total_len = 0.0f32;
+        cum.push(0.0);
+        for w in road_pts.windows(2) {
+            let l = flat(w[1] - w[0]).length().max(0.1);
+            seg_lens.push(l);
+            total_len += l;
+            cum.push(total_len);
+        }
+        let sample_at = |d: f32| -> (Vec3, Vec3) {
+            if road_pts.len() < 2 {
+                return (start_p, Vec3::X);
+            }
+            let d = d.clamp(0.0, total_len);
+            for (s, w) in road_pts.windows(2).enumerate() {
+                let end = cum[s + 1];
+                if d <= end || s + 2 == road_pts.len() {
+                    let frac = ((d - cum[s]) / seg_lens[s]).clamp(0.0, 1.0);
+                    let pos = w[0].lerp(w[1], frac);
+                    let dir = flat(w[1] - w[0]).normalize_or(Vec3::X);
+                    return (pos, dir);
+                }
+            }
+            (boss_p, Vec3::X)
         };
-        for i in 0..n {
+
+        spawner.packs.clear();
+        for i in 0..pack_total {
+            let t = 0.025 + 0.94 * (i as f32 / (pack_total - 1).max(1) as f32);
+            let (base, dir) = sample_at(t * total_len);
+            let perp = Vec3::new(-dir.z, 0.0, dir.x);
+            let lateral = rng.range(-4.5, 4.5);
+            let elite = (i + 1) % 15 == 0;
+            let count = if elite { 5 } else { 3 + rng.index(3) };
+            spawner.packs.push(RoadPack {
+                pos: base + perp * lateral,
+                count,
+                elite,
+                spawned: false,
+                camp_id: None,
+                cleared: false,
+            });
+        }
+        spawner.boss_pos = boss_p;
+        spawner.boss_spawned = false;
+        run.road_seeded = true;
+        run.road_boss_slain = false;
+    }
+
+    // Stream packs within 85 yd of the hero once their ground terrain is loaded.
+    let pool = data::wave_pool(run.elapsed, roster.enemies.len());
+    let mut materialized = 0usize;
+    let sp = &mut *spawner;
+    for pack in &mut sp.packs {
+        if pack.spawned || materialized >= 3 {
+            continue;
+        }
+        if flat(pack.pos - hpos).length() > 85.0 {
+            continue;
+        }
+        if world.terrain_height_under(pack.pos).is_none() {
+            continue;
+        }
+        materialized += 1;
+        let center_p = clear_ground_spot(&collision, &world, pack.pos, 1.2).unwrap_or(Vec3::new(
+            pack.pos.x,
+            hero::surface_height_near(&collision, &world, pack.pos, hpos.y),
+            pack.pos.z,
+        ));
+        let id = sp.next_camp;
+        sp.next_camp += 1;
+        for m in 0..pack.count {
             let def = &roster.enemies[pool[rng.index(pool.len())]];
-            let a = i as f32 / n as f32 * std::f32::consts::TAU + rng.range(0.0, 0.6);
-            let out = Vec3::new(a.cos(), 0.0, a.sin());
-            let at = ground(&world, p + out * rng.range(2.0, 5.0), p.y);
-            spawn_enemy(&mut commands, &mut run, def, at, at + out, false, id);
+            let mut at = center_p;
+            let mut out = Vec3::X;
+            for attempt in 0..4 {
+                let a = m as f32 / pack.count.max(1) as f32 * std::f32::consts::TAU
+                    + rng.range(0.0, 0.5)
+                    + attempt as f32 * 0.7;
+                out = Vec3::new(a.cos(), 0.0, a.sin());
+                let raw = center_p + out * rng.range(1.5, 4.2);
+                if let Some(clear) = clear_ground_spot(&collision, &world, raw, radius_for(def)) {
+                    at = clear;
+                    break;
+                }
+            }
+            let leader = pack.elite && m == 0;
+            spawn_enemy(&mut commands, &mut run, def, at, at + out, leader, id);
         }
-        if boss {
-            let def = &roster.bosses[run.bosses as usize];
-            spawn_enemy(&mut commands, &mut run, def, p, p + Vec3::X, true, id);
-            run.bosses += 1;
-            run.banner = Some((format!("{} has made camp nearby!", def.name), 4.0));
+        pack.spawned = true;
+        pack.camp_id = Some(id);
+        sp.camps.push(Camp {
+            id,
+            _pos: center_p,
+        });
+    }
+
+    // Stream the Area Boss + retinue when approaching the end of the highway.
+    if !spawner.boss_spawned
+        && !roster.bosses.is_empty()
+        && flat(spawner.boss_pos - hpos).length() <= 90.0
+        && world.terrain_height_under(spawner.boss_pos).is_some()
+        && collision
+            .ray_body(
+                Vec3::new(
+                    spawner.boss_pos.x,
+                    world.terrain_height_under(spawner.boss_pos).unwrap_or(hpos.y) + 4.0,
+                    spawner.boss_pos.z,
+                ),
+                Dir3::NEG_Y,
+                12.0,
+            )
+            .is_some()
+    {
+        let bp = clear_ground_spot(&collision, &world, spawner.boss_pos, 1.5).unwrap_or(Vec3::new(
+            spawner.boss_pos.x,
+            hero::surface_height_near(&collision, &world, spawner.boss_pos, hpos.y),
+            spawner.boss_pos.z,
+        ));
+        let id = spawner.next_camp;
+        spawner.next_camp += 1;
+        let bdef = &roster.bosses[(run.tier.saturating_sub(1) as usize) % roster.bosses.len()];
+        spawn_enemy(&mut commands, &mut run, bdef, bp, hpos, true, id);
+        for i in 0..2 {
+            let def = &roster.enemies[pool[rng.index(pool.len())]];
+            let out = if i == 0 { Vec3::X * 3.2 } else { Vec3::Z * 3.2 };
+            let gpos = clear_ground_spot(&collision, &world, bp + out, radius_for(def))
+                .unwrap_or(bp + out);
+            spawn_enemy(&mut commands, &mut run, def, gpos, hpos, false, id);
         }
-        spawner.camps.push(Camp { id, pos: p });
+        spawner.camps.push(Camp { id, _pos: bp });
+        spawner.boss_spawned = true;
     }
 }
 
-/// The chase: straight at the hero, pushed apart from each other, stopped by crowd control, and
-/// swinging when in reach.
-#[allow(clippy::type_complexity)]
+/// The chase: toward the hero, steering around trees/fences/rocks, pushed apart from each other,
+/// stopped by crowd control, and swinging when in reach.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(super) fn move_enemies(
     time: Res<Time>,
     mut run: ResMut<Run>,
     world: WorldPoint,
+    collision: WorldCollision,
     hero: Query<(Entity, &Transform), (With<Hero>, Without<Enemy>)>,
     mut enemies: Query<(Entity, &mut Transform, &mut Enemy, &mut MovementState), Without<Hero>>,
     mut fx: Fx,
     mut hits: MessageWriter<Hit>,
 ) {
-    let dt = time.delta_secs();
+    let dt = time.delta_secs().min(0.1);
     if dt <= 0.0 {
         return;
     }
@@ -396,11 +706,15 @@ pub(super) fn move_enemies(
         let lost = run.mobile.vanish_t > 0.0 && !e.boss && e.aggro;
         let held = e.stun_t > 0.0 || e.root_t > 0.0 || lost;
         let contact = dist <= HERO_RADIUS + e.radius + 0.35;
+        e.steer_t = (e.steer_t - dt).max(0.0);
+        if e.steer_t <= 0.0 {
+            e.steer = 0.0;
+        }
         let mut step = Vec3::ZERO;
         let mut speed = 0.0;
         if !held {
             // Awake it hunts the hero (or flees under fear); asleep it walks back to its post.
-            let (dir, go) = if e.aggro && e.fear_t > 0.0 {
+            let (mut dir, go) = if e.aggro && e.fear_t > 0.0 {
                 (-to_hero.normalize_or_zero(), true)
             } else if e.aggro {
                 (to_hero.normalize_or_zero(), !contact)
@@ -408,6 +722,11 @@ pub(super) fn move_enemies(
                 let home = flat(e.home - pos);
                 (home.normalize_or_zero(), home.length() > 1.5)
             };
+            // Local mod: curve around a recently hit blocker rather than stalling dead-center.
+            if go && e.steer != 0.0 && e.steer_t > 0.0 && dir != Vec3::ZERO {
+                let turn = e.steer * 55.0_f32.to_radians() * (e.steer_t / 0.8).clamp(0.35, 1.0);
+                dir = Quat::from_rotation_y(turn) * dir;
+            }
             if go {
                 speed = e.speed * e.slow * if e.aggro { 1.0 } else { 0.7 };
                 step = dir * speed;
@@ -418,9 +737,27 @@ pub(super) fn move_enemies(
             }
         }
         let shove = push.get(&ent).copied().unwrap_or_default();
-        let mut next = pos + step * dt + shove * (dt * 8.0).min(0.5);
-        next = ground(&world, next, pos.y);
-        tf.translation = next;
+        let disp = flat(step * dt + shove * (dt * 8.0).min(0.5));
+        let next = if disp.length() > 1e-4 {
+            let moved = step_enemy_collision(
+                &collision,
+                pos,
+                disp,
+                e.radius,
+                &mut e.steer,
+                &mut e.steer_t,
+            );
+            Vec3::new(
+                moved.x,
+                hero::surface_height_near(&collision, &world, moved, pos.y),
+                moved.z,
+            )
+        } else {
+            pos
+        };
+        if next != pos {
+            tf.translation = next;
+        }
         if speed > 0.0 {
             mv.speed = speed;
             mv.flags = move_flags::FORWARD;
@@ -528,7 +865,28 @@ pub(super) fn drop_loot(
     }
 }
 
-fn spawn_gem(commands: &mut Commands, serial: u64, pos: Vec3, kind: GemKind) {
+/// Local mod: update all living enemies' levels, HP, and damage to match tier + Dev/Admin offset.
+pub(super) fn rescale_live_enemies(
+    run: &Run,
+    enemies: &mut Query<(&mut Enemy, &mut ObjectStore)>,
+) {
+    let hp_scale = data::hp_scale(run.elapsed);
+    let dmg_scale = data::damage_scale(run.elapsed);
+    let lv_mult = run_stat_mult(run);
+    for (mut e, mut store) in enemies.iter_mut() {
+        if e.dead {
+            continue;
+        }
+        let ratio = (e.hp / e.max_hp.max(1.0)).clamp(0.0, 1.0);
+        let new_max = e.def.hp * hp_scale * lv_mult;
+        e.max_hp = new_max;
+        e.hp = (new_max * ratio).max(1.0);
+        e.damage = e.def.damage * dmg_scale * lv_mult;
+        units::set_unit_level(&mut store, effective_level_for_run(e.def.level, run));
+    }
+}
+
+pub(super) fn spawn_gem(commands: &mut Commands, serial: u64, pos: Vec3, kind: GemKind) {
     let (display, scale) = look_for(kind);
     let e = units::spawn_object(commands, serial, display, scale, pos + Vec3::Y * 0.5);
     commands.entity(e).insert(Gem {
@@ -581,7 +939,7 @@ pub(super) fn collect_gems(
         run.points += 1;
         run.version += 1;
         run.banner = Some((
-            format!("Level {}! A passive point to spend (I)", run.level),
+            format!("Level {}! A passive point to spend (P)", run.level),
             3.0,
         ));
         if run.level == super::mobility::LEARN_LEVEL {
@@ -605,5 +963,77 @@ pub(super) fn still_gems(
     }
     for mut drive in &mut drives {
         drive.set_paused(true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use avian3d::prelude::{PhysicsPlugins, RigidBody};
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn monster_collision_blocks_slides_and_picks_steer_direction() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::transform::TransformPlugin,
+            bevy::asset::AssetPlugin::default(),
+            bevy::scene::ScenePlugin,
+            PhysicsPlugins::new(bevy::app::PostUpdate),
+        ));
+        app.init_asset::<Mesh>();
+        app.init_resource::<benilla_world::collision::MoverTraceExclusions>();
+        // Vertical fence at x = 2.0 blocking +X motion, open on the -Z side (z = -2..6).
+        app.world_mut().spawn((
+            RigidBody::Static,
+            Collider::trimesh(
+                vec![
+                    Vec3::new(2.0, 0.0, -2.0),
+                    Vec3::new(2.0, 0.0, 6.0),
+                    Vec3::new(2.0, 4.0, 6.0),
+                    Vec3::new(2.0, 4.0, -2.0),
+                ],
+                vec![[0, 1, 2], [0, 2, 3]],
+            ),
+            Transform::default(),
+        ));
+        app.finish();
+        app.cleanup();
+        app.update();
+
+        let (end, steer, steer_t) = app
+            .world_mut()
+            .run_system_once(|col: WorldCollision| {
+                let mut pos = Vec3::new(1.0, 0.0, 0.0);
+                let mut steer = 0.0;
+                let mut steer_t = 0.0;
+                for _ in 0..20 {
+                    pos = step_enemy_collision(
+                        &col,
+                        pos,
+                        Vec3::new(0.2, 0.0, 0.05),
+                        0.6,
+                        &mut steer,
+                        &mut steer_t,
+                    );
+                }
+                (pos, steer, steer_t)
+            })
+            .unwrap();
+        assert!(
+            end.x < 1.65,
+            "monster must not pass through fence at x=2, got x={}",
+            end.x
+        );
+        assert!(
+            end.z > 0.4,
+            "monster must slide along the fence, got z={}",
+            end.z
+        );
+        assert!(
+            steer != 0.0 && steer_t > 0.0,
+            "head-on hit must trigger obstacle steering, got steer={steer} t={steer_t}"
+        );
     }
 }

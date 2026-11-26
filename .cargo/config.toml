@@ -5,3 +5,7 @@
 play = "run --profile play -p benilla"
 # `cargo survivors`: Warcraft Survivors, server-less, on the same profile.
 survivors = "run --profile play -p warcraft-survivors"
+
+# Local mod: use rust-lld on Windows for faster linking if supported.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "linker-flavor=lld-link", "-C", "linker=rust-lld"]

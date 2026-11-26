@@ -209,11 +209,16 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     gear, uniques, skills and gems show a coloured name over the drop until picked up; the pause menu
     has **New character (erase save)**, which deletes the class's save and returns to the menu.
 
+28. **Item comparison** (`hud.rs` bag tooltip): under "Worn now", one green/red line per stat that the
+    bag item would raise or lower against the worn piece in that slot.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.
 - Loot labels were not caught in a screenshot yet (the auto-player picks drops up within a second).
-- Some humanoid enemies (Defias) look naked: their clothing textures are missing from the data.
+- Some humanoid enemies (Defias) look naked: the engine already composites NPC armour
+  (`entities/attach/mod.rs` passes `worn.bodyslots` into `skin_key` for units too), but the armour
+  texture components themselves are missing from the trimmed data, so nothing can be painted.
 - Early game is easy for a ranged Mage (the test hero was never hit).
 - The auto-player walks the road pack by pack, gives up on a pack after 6 s without a kill and
   wiggles free. Stranglethorn's road was retraced at 2x zoom (the first trace ran 10-60 yd east of

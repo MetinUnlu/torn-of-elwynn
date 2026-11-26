@@ -2557,6 +2557,30 @@ pub(super) fn icon_tooltip(
             if let super::items::ItemKind::Gear(slot) = it.kind {
                 if let Some(worn) = &run.inv.gear[slot.index()] {
                     lines.insert(lines.len() - 1, TipLine::new(format!("Worn now: {}", worn.name), DIM));
+                    // Local mod: Diablo-style comparison, one line per stat that would change.
+                    let mut stats_seen: Vec<super::data::Stat> = Vec::new();
+                    for &(st, _) in it.mods.iter().chain(worn.mods.iter()) {
+                        if !stats_seen.contains(&st) {
+                            stats_seen.push(st);
+                        }
+                    }
+                    let sum = |m: &[(super::data::Stat, f32)], st| {
+                        m.iter().filter(|(x, _)| *x == st).map(|(_, v)| *v).sum::<f32>()
+                    };
+                    for st in stats_seen {
+                        let d = sum(&it.mods, st) - sum(&worn.mods, st);
+                        if d.abs() < 1e-4 {
+                            continue;
+                        }
+                        let text = super::items::mod_text(st, d.abs());
+                        let (mark, color) = if d > 0.0 {
+                            ("\u{25B2} ", Color::srgb(0.12, 1.0, 0.0))
+                        } else {
+                            ("\u{25BC} ", Color::srgb(1.0, 0.3, 0.3))
+                        };
+                        let text = if d > 0.0 { text } else { text.replacen('+', "-", 1) };
+                        lines.insert(lines.len() - 1, TipLine::new(format!("{mark}{text}"), color));
+                    }
                 }
             }
             lines

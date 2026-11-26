@@ -29,6 +29,8 @@ pub(super) struct Auto {
     wiggle_t: f32,
     /// Local mod: the loot-label check's drop is on the ground.
     loot_dropped: bool,
+    /// Local mod: the boss test's boss has been called.
+    boss_called: bool,
     class: usize,
     /// An index into [`data::MAPS`].
     map: usize,
@@ -129,6 +131,7 @@ pub(super) fn from_env() -> Option<Auto> {
         wiggle: Vec3::ZERO,
         wiggle_t: 0.0,
         loot_dropped: false,
+        boss_called: false,
     })
 }
 
@@ -147,7 +150,7 @@ pub(super) fn plan(
     hero: Query<&Transform, With<Hero>>,
     gems: Query<&Transform, (With<Gem>, Without<Hero>)>,
     foes: Query<(&Transform, &Enemy), Without<Hero>>,
-    spawner: Res<super::enemies::Spawner>,
+    mut spawner: ResMut<super::enemies::Spawner>,
 ) {
     let Some(hero) = hero.single().ok().filter(|_| !auto.idle) else {
         auto.dir = Vec3::ZERO;
@@ -158,6 +161,16 @@ pub(super) fn plan(
         return;
     }
     let at = hero.translation;
+    // Local mod: `WOW_SURVIVORS_BOSSTEST=1` calls a boss next to the hero once at 25 s on the road,
+    // to exercise boss mechanics (slam) without clearing a whole road first.
+    if run.elapsed > 25.0
+        && !auto.boss_called
+        && std::env::var_os("WOW_SURVIVORS_BOSSTEST").is_some()
+    {
+        auto.boss_called = true;
+        spawner.request_boss();
+        info!("survivors auto: boss test, calling a boss");
+    }
     let mut want = gems
         .iter()
         .map(|t| flat(t.translation - at))

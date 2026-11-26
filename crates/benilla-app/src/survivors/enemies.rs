@@ -52,6 +52,9 @@ pub(super) struct Enemy {
     pub steer: f32,
     /// Local mod: seconds remaining on the current obstacle-steering turn.
     pub steer_t: f32,
+    /// Local mod: bosses and elites slam: seconds to the next slam, and the wind-up left.
+    pub slam_t: f32,
+    pub windup_t: f32,
 }
 
 /// How near the hero gets before a camp wakes; a wounded camp hears from further.
@@ -93,6 +96,8 @@ pub(super) struct Spawner {
     pub packs: Vec<RoadPack>,
     pub boss_pos: Vec3,
     pub boss_spawned: bool,
+    /// Local mod: the area boss has called its reinforcements.
+    pub boss_summoned: bool,
 }
 
 impl Spawner {
@@ -290,6 +295,8 @@ fn spawn_enemy_ex(
             aggro: false,
             steer: 0.0,
             steer_t: 0.0,
+            slam_t: 5.0,
+            windup_t: 0.0,
         },
         Marks::debuffs(),
     ));
@@ -426,7 +433,7 @@ pub(super) fn spawn_enemies(
     selection: Res<Selection>,
     layouts: Res<super::layout::ZoneLayouts>,
     hero: Query<&Transform, With<Hero>>,
-    enemies: Query<&Enemy>,
+    enemies: Query<(&Enemy, &Transform)>,
     world: WorldPoint,
     collision: WorldCollision,
 ) {
@@ -445,7 +452,7 @@ pub(super) fn spawn_enemies(
 
     // A camp with nobody left standing is cleared.
     let mut alive: HashMap<u32, usize> = HashMap::new();
-    for e in enemies.iter().filter(|e| !e.dead) {
+    for (e, _) in enemies.iter().filter(|(e, _)| !e.dead) {
         *alive.entry(e.camp).or_default() += 1;
     }
     let before = spawner.camps.len();
@@ -557,6 +564,7 @@ pub(super) fn spawn_enemies(
         }
         spawner.boss_pos = boss_p;
         spawner.boss_spawned = false;
+        spawner.boss_summoned = false;
         run.road_seeded = true;
         run.road_boss_slain = false;
     }
@@ -623,6 +631,27 @@ pub(super) fn spawn_enemies(
             id,
             _pos: center_p,
         });
+    }
+
+    // Local mod: the area boss calls four champions once, below half health.
+    if !spawner.boss_summoned {
+        let hurt = enemies
+            .iter()
+            .find(|(e, _)| e.area_boss && !e.dead && e.hp < e.max_hp * 0.5)
+            .map(|(e, tf)| (e.def.name, e.camp, tf.translation));
+        if let Some((name, camp, at)) = hurt {
+            spawner.boss_summoned = true;
+            let pool = data::wave_pool(run.elapsed, roster.enemies.len());
+            for k in 0..4 {
+                let a = k as f32 * std::f32::consts::FRAC_PI_2 + 0.4;
+                let p = at + Vec3::new(a.cos(), 0.0, a.sin()) * 4.0;
+                let p = clear_ground_spot(&collision, &world, p, 0.8).unwrap_or(p);
+                let def = &roster.enemies[pool[rng.index(pool.len())]];
+                let champion = 1 + rng.index(CHAMPION_AFFIXES.len()) as u8;
+                spawn_enemy_ex(&mut commands, &mut run, def, p, hpos, false, camp, champion, false);
+            }
+            run.banner = Some((format!("{name} calls for help!"), 2.5));
+        }
     }
 
     // Stream the Area Boss + retinue when approaching the end of the highway.
@@ -789,7 +818,7 @@ pub(super) fn move_enemies(
 
         // Under Fade the camp has lost the hero: it mills where it stands.
         let lost = run.mobile.vanish_t > 0.0 && !e.boss && e.aggro;
-        let held = e.stun_t > 0.0 || e.root_t > 0.0 || lost;
+        let held = e.stun_t > 0.0 || e.root_t > 0.0 || lost || e.windup_t > 0.0;
         let contact = dist <= HERO_RADIUS + e.radius + 0.35;
         e.steer_t = (e.steer_t - dt).max(0.0);
         if e.steer_t <= 0.0 {
@@ -875,8 +904,48 @@ pub(super) fn move_enemies(
                 hits.write(Hit::direct(ent, thorns, false));
             }
         }
+
+        // Local mod: bosses and elites wind up a ground slam (Thunder Clap) when the hero is
+        // close; after a beat it lands on everything within SLAM_RADIUS. Step out to dodge it.
+        if e.boss && e.aggro && !hero_down && e.stun_t <= 0.0 {
+            if e.windup_t > 0.0 {
+                e.windup_t -= dt;
+                if e.windup_t <= 0.0 {
+                    fx.impact(ent, SLAM_SPELL);
+                    info!(
+                        "survivors: {} slams ({:.1} yd from the hero{})",
+                        e.def.name,
+                        dist,
+                        if dist <= SLAM_RADIUS + HERO_RADIUS { ", hit" } else { ", dodged" }
+                    );
+                    if dist <= SLAM_RADIUS + HERO_RADIUS {
+                        let taken = hero::hurt_hero(&mut run, e.damage * SLAM_MULT);
+                        if taken > 0.0 {
+                            fx.impact(hero_e, SLAM_SPELL);
+                            fx.number(hero_e, taken, true, COLOR_HURT);
+                        }
+                    }
+                    e.slam_t = if e.area_boss { 7.0 } else { 10.0 };
+                }
+            } else {
+                e.slam_t -= dt;
+                if e.slam_t <= 0.0 && dist <= SLAM_RADIUS * 1.8 {
+                    e.windup_t = SLAM_WINDUP;
+                    fx.cast(ent, SLAM_SPELL, &[], None);
+                    if e.area_boss && run.banner.is_none() {
+                        run.banner = Some((format!("{} winds up a slam: get clear!", e.def.name), 1.6));
+                    }
+                }
+            }
+        }
     }
 }
+
+/// Local mod: the boss and elite slam: Thunder Clap's visual, reach, wind-up and hit.
+const SLAM_SPELL: u32 = 6343;
+const SLAM_RADIUS: f32 = 7.0;
+const SLAM_WINDUP: f32 = 1.1;
+const SLAM_MULT: f32 = 2.5;
 
 /// Mark timers run down; the state kits reap with them.
 pub(super) fn tick_marks(

@@ -218,6 +218,13 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     ~40% slower than before; a Warrior's Whirlwind still one- or two-shots Elwynn packs and is never
     seriously hurt. Hero power (STR/AGI/INT, flat damage, amps) is the bigger lever; tune by playing.
 
+30. **Boss mechanics** (`enemies.rs`): bosses and elite leaders wind up a Thunder Clap **slam**
+    (1.1 s, standing still, `SLAM_*` constants) that hits for 2.5x their damage within 7 yd: step out
+    to dodge it (area boss every 7 s with a banner, elites every 10 s). The road's area boss calls
+    four champion adds once below half health. `WOW_SURVIVORS_BOSSTEST=1` makes auto mode call a boss
+    beside the hero at 25 s; slams log `survivors: <name> slams (<d> yd, hit|dodged)`. Verified: a
+    Warrior took a slam (329 -> 161 HP) and stepped out of the next.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.

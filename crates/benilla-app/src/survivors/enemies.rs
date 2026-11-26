@@ -11,7 +11,7 @@ use super::abilities::Hit;
 use super::data::{self, EnemyDef};
 use super::hero::{self, Hero, HERO_RADIUS};
 use super::units::{self, flat, yaw_toward, Fx, Marks, UnitSpec, COLOR_HURT};
-use super::{Phase, Rng, Run, Selection};
+use super::{Rng, Run, Selection};
 use crate::creature_anim::{move_flags, MovementState};
 use crate::net::{FieldChanged, Guid, ObjectStore};
 
@@ -543,7 +543,6 @@ pub(super) fn collect_gems(
     mut commands: Commands,
     time: Res<Time>,
     mut run: ResMut<Run>,
-    mut next: ResMut<NextState<Phase>>,
     hero: Query<&Transform, (With<Hero>, Without<Gem>)>,
     mut gems: Query<(Entity, &mut Transform, &mut Gem)>,
 ) {
@@ -575,18 +574,21 @@ pub(super) fn collect_gems(
         g.speed += 30.0 * dt;
         tf.translation += d / dist * (g.speed * dt).min(dist);
     }
+    // Local mod: a level is a passive point for the tree, no cards.
     while run.xp >= data::xp_to_next(run.level) {
         run.xp -= data::xp_to_next(run.level);
         run.level += 1;
-        run.pending_levels += 1;
+        run.points += 1;
+        run.version += 1;
+        run.banner = Some((
+            format!("Level {}! A passive point to spend (I)", run.level),
+            3.0,
+        ));
         if run.level == super::mobility::LEARN_LEVEL {
             if let Some(m) = super::mobility::for_class(run.class.id) {
                 run.banner = Some((format!("You have learned {}! Press F.", m.name), 4.0));
             }
         }
-    }
-    if run.pending_levels > 0 {
-        next.set(Phase::LevelUp);
     }
 }
 

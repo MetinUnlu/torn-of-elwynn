@@ -151,6 +151,11 @@ pub(super) enum TipFor {
     Ability(usize),
     Passive(usize),
     Mobility,
+    /// Local mod: the character screen's slots and tree nodes.
+    Gear(usize),
+    Skill(usize),
+    Bag(usize),
+    Node(usize),
 }
 
 /// The one `GameTooltip`, and the column its lines go in.
@@ -911,11 +916,9 @@ pub(super) fn start_run(run: &mut Run, selection: &mut Selection) -> bool {
         next_guid,
         ..Run::default()
     };
-    run.abilities.push(Owned {
-        def: data::ability(class.start),
-        level: 1,
-        cd: 0.5,
-    });
+    // Local mod: the class's first skill sits in the first skill slot; the rest drop.
+    run.inv.skills[0] = Some(super::items::Item::skill(class.start, 1));
+    run.sync_abilities();
     run.hp = run.stats().max_hp;
     run.version += 1;
     true
@@ -1070,7 +1073,7 @@ pub(super) fn keys(
                 next.set(Phase::Playing);
             }
         }
-        Phase::LevelUp => {}
+        Phase::LevelUp | Phase::Character => {}
         Phase::GameOver => {
             if keys.just_pressed(KeyCode::Enter) {
                 next.set(Phase::Menu);
@@ -1966,7 +1969,7 @@ fn passive_text(stat: Stat, v: f32) -> String {
 }
 
 /// The hero's total for the stat a passive raises, every source counted.
-fn stat_total(stat: Stat, s: &Stats) -> String {
+pub(super) fn stat_total(stat: Stat, s: &Stats) -> String {
     match stat {
         Stat::Might => format!("Damage dealt: {}", pct(s.might)),
         Stat::MaxHp => format!("Maximum health: {}", num(s.max_hp)),
@@ -1979,6 +1982,68 @@ fn stat_total(stat: Stat, s: &Stats) -> String {
         Stat::Armor => format!("Damage blocked per hit: {}", num(s.armor)),
         Stat::Crit => format!("Critical strike chance: {}", pct(s.crit)),
     }
+}
+
+/// Local mod: an item's tooltip, its name in its quality colour.
+fn item_tip(
+    it: &super::items::Item,
+    stats: &Stats,
+    spells: Option<&crate::ui_action::Spells>,
+    hint: &str,
+) -> Vec<TipLine> {
+    use super::items::ItemKind;
+    let mut lines = match it.kind {
+        ItemKind::Gear(slot) => {
+            let mut l = vec![TipLine::new(it.name.clone(), it.rarity.color())
+                .header()
+                .right(slot.label(), Color::WHITE)];
+            for &(stat, v) in &it.mods {
+                l.push(TipLine::new(super::items::mod_text(stat, v), Color::srgb(0.12, 1.0, 0.0)));
+            }
+            l
+        }
+        ItemKind::Skill(key) => {
+            let o = Owned {
+                def: data::ability(key),
+                level: it.level,
+                cd: 0.0,
+            };
+            let mut l = ability_tip(&o, stats, spells);
+            l.insert(1, TipLine::new("Skill", super::cards::RARE));
+            l
+        }
+    };
+    lines.push(TipLine::new(hint, DIM));
+    lines
+}
+
+/// Local mod: a passive tree node's tooltip.
+fn node_tip(i: usize, run: &Run) -> Vec<TipLine> {
+    let Some(node) = super::tree::NODES.get(i) else {
+        return Vec::new();
+    };
+    if i == 0 {
+        return vec![
+            TipLine::new("Origin", GOLD).header(),
+            TipLine::new("Every path starts here.", Color::WHITE),
+        ];
+    }
+    let state = if run.has_node(i) {
+        ("Taken".to_string(), Color::srgb(0.12, 1.0, 0.0))
+    } else if !run.can_take(i) {
+        ("Take a connected node first".to_string(), DIM)
+    } else if run.points == 0 {
+        ("No passive points: level up to earn one".to_string(), DIM)
+    } else {
+        (format!("Click to take ({} points left)", run.points), Color::WHITE)
+    };
+    vec![
+        TipLine::new(node.name, if node.notable { super::cards::EPIC } else { Color::WHITE })
+            .header()
+            .right(if node.notable { "Notable" } else { "" }, TIP_GREY),
+        TipLine::new(super::items::mod_text(node.stat, node.value), GOLD),
+        TipLine::new(state.0, state.1),
+    ]
 }
 
 fn passive_tip(p: &PassiveDef, level: u8, stats: &Stats) -> Vec<TipLine> {
@@ -2132,6 +2197,23 @@ pub(super) fn icon_tooltip(
             .passives
             .get(i)
             .map(|&(p, level)| passive_tip(p, level, &stats)),
+        TipFor::Gear(i) => run.inv.gear.get(i).cloned().flatten().map(|it| {
+            item_tip(&it, &stats, spells.as_deref(), "Click: take it off")
+        }),
+        TipFor::Skill(i) => run.inv.skills.get(i).cloned().flatten().map(|it| {
+            item_tip(&it, &stats, spells.as_deref(), "Click: take it off")
+        }),
+        TipFor::Bag(i) => run.inv.bag.get(i).cloned().flatten().map(|it| {
+            let hint = format!("Click: use   Right-click: sell for {} gold", it.value());
+            let mut lines = item_tip(&it, &stats, spells.as_deref(), &hint);
+            if let super::items::ItemKind::Gear(slot) = it.kind {
+                if let Some(worn) = &run.inv.gear[slot.index()] {
+                    lines.insert(lines.len() - 1, TipLine::new(format!("Worn now: {}", worn.name), DIM));
+                }
+            }
+            lines
+        }),
+        TipFor::Node(i) => Some(node_tip(i, &run)),
         TipFor::Mobility => run.mobility().map(|m| {
             vec![
                 TipLine::new(spell_name(spells.as_deref(), m.spell, m.name), Color::WHITE).header(),

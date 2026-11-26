@@ -244,6 +244,31 @@ pub(super) fn drive(
                 auto.wait = 0.0;
             }
         }
+        // Local mod: spend points on a random open node; once, look at the character screen.
+        Phase::Playing => {
+            if run.points > 0 {
+                let open: Vec<usize> = (1..super::tree::NODES.len())
+                    .filter(|&i| run.can_take(i))
+                    .collect();
+                if !open.is_empty() {
+                    let i = open[rng.index(open.len())];
+                    run.take_node(i);
+                }
+            }
+            if run.elapsed > 70.0 && !auto.seen.iter().any(|s| s == "character") {
+                next.set(Phase::Character);
+            }
+            auto.wait = 0.0;
+        }
+        Phase::Character => {
+            if auto.wait > 1.5 {
+                auto.capture_once(&mut commands, "character".into());
+            }
+            if auto.wait > 2.5 {
+                next.set(Phase::Playing);
+                auto.wait = 0.0;
+            }
+        }
         _ => auto.wait = 0.0,
     }
 

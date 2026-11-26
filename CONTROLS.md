@@ -14,8 +14,9 @@
 | Playing | **mouse wheel** | zoom, from over the shoulder out to 70 yd |
 | Playing | **drag** (camera unlocked) | swing and tilt the camera |
 | Playing | **Esc** | pause |
+| Playing | **I** (or **Tab**) | character screen: gear, skills, bag, stats and the passive tree (the run waits) |
+| Character | **click** / **right-click** | use or take off an item / sell a bag item for gold; click a glowing tree node to take it |
 | Playing | — | abilities cast themselves (no aim) |
-| Level up | **1 / 2 / 3** (or click a card) | pick an upgrade |
 | Paused | **Esc** | resume |
 | Game over | **Enter** (or **Play again**) | back to the menu |
 | Any | minimap **+ / −** / minimize | minimap zoom / collapse |

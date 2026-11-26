@@ -379,7 +379,10 @@ pub(super) fn place_camera(
         )
     } else {
         // Unlocked, either mouse button drags the camera around the hero, as in WoW.
-        if rig.mode == CamMode::Orbit && mouse.any_pressed([MouseButton::Left, MouseButton::Right])
+        // Only while playing: a click on the pause or character screen must not swing it.
+        if rig.mode == CamMode::Orbit
+            && *phase.get() == Phase::Playing
+            && mouse.any_pressed([MouseButton::Left, MouseButton::Right])
         {
             rig.yaw -= motion.delta.x * ORBIT_RATE;
             rig.pitch = (rig.pitch + motion.delta.y * ORBIT_RATE).clamp(PITCH_MIN, PITCH_MAX);

@@ -13,15 +13,18 @@ mod fill;
 mod grade;
 mod hero;
 mod hud;
+mod items;
 mod menu;
 mod minimap;
 mod mobility;
+mod sheet;
+mod tree;
 mod units;
 
 use benilla_world::schedule::WorldStage;
 use bevy::prelude::*;
 
-use data::{AbilityDef, ClassDef, PassiveDef, Stat};
+use data::{AbilityDef, ClassDef, PassiveDef};
 
 /// Set by [`crate::run_survivors`] before the app builds. wasm32 has no process environment, so
 /// the flag lives here; `WOW_SURVIVORS` (`?survivors=1` / `__wenilla_env.survivors` on the web)
@@ -78,7 +81,9 @@ impl Plugin for SurvivorsPlugin {
                     abilities::apply_hits,
                     enemies::tick_marks,
                     enemies::drop_loot,
+                    items::drop_items,
                     enemies::collect_gems,
+                    items::collect_items,
                     hero::hero_vitals,
                 )
                     .chain()
@@ -134,6 +139,15 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(OnEnter(Phase::Playing), unpause)
             .add_systems(OnEnter(Phase::LevelUp), (pause, hud::roll_offer))
             .add_systems(OnEnter(Phase::Paused), pause)
+            .add_systems(OnEnter(Phase::Character), pause)
+            .add_systems(Startup, sheet::setup_sheet.after(hud::setup_hud))
+            .add_systems(
+                Update,
+                (sheet::sheet_keys, sheet::sheet_clicks, sheet::build_sheet)
+                    .chain()
+                    .after(hud::keys)
+                    .before(hud::fill_icons),
+            )
             .add_systems(OnEnter(Phase::GameOver), unpause)
             .add_systems(OnEnter(Phase::Menu), (unpause, reset_run));
         if let Some(auto) = auto::from_env() {
@@ -156,6 +170,8 @@ pub(super) enum Phase {
     LevelUp,
     Paused,
     GameOver,
+    /// The character screen: gear, skills, bag and the passive tree, the run paused.
+    Character,
 }
 
 /// Everything spawned for a run, despawned when the next begins.
@@ -248,6 +264,12 @@ pub(super) struct Run {
     pub kills: u32,
     /// Gold picked up this run.
     pub gold: u32,
+    /// Worn gear, slotted skills and the bag.
+    inv: items::Inventory,
+    /// Passive tree nodes taken, a bit each.
+    pub tree: u64,
+    /// Passive points not yet spent.
+    pub points: u32,
     pub level: u32,
     pub xp: f32,
     pub hp: f32,
@@ -285,6 +307,9 @@ impl Default for Run {
             elapsed: 0.0,
             kills: 0,
             gold: 0,
+            inv: items::Inventory::default(),
+            tree: 0,
+            points: 0,
             level: 1,
             xp: 0.0,
             hp: BASE_HP,
@@ -333,18 +358,16 @@ impl Run {
             _ => s.speed += 0.5,
         }
         for &(p, level) in &self.passives {
-            let v = p.per_level * f32::from(level);
-            match p.stat {
-                Stat::Might => s.might += v,
-                Stat::MaxHp => s.max_hp *= 1.0 + v,
-                Stat::Speed => s.speed *= 1.0 + v,
-                Stat::Regen => s.regen += v,
-                Stat::Haste => s.haste += v,
-                Stat::Area => s.area += v,
-                Stat::Magnet => s.magnet *= 1.0 + v,
-                Stat::Growth => s.growth += v,
-                Stat::Armor => s.armor += v,
-                Stat::Crit => s.crit += v,
+            items::apply(&mut s, p.stat, p.per_level * f32::from(level));
+        }
+        for it in self.inv.gear.iter().flatten() {
+            for &(stat, v) in &it.mods {
+                items::apply(&mut s, stat, v);
+            }
+        }
+        for (i, node) in tree::NODES.iter().enumerate().skip(1) {
+            if self.has_node(i) {
+                items::apply(&mut s, node.stat, node.value);
             }
         }
         s

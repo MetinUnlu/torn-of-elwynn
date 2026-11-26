@@ -1268,3 +1268,78 @@ mod tier_mod_tests {
         let _ = extra;
     }
 }
+
+// ── Local mod: names over champions and bosses (Diablo's "Fast, Extra Strong"), so a dangerous
+// pack reads at a glance. Blue for champions, orange for bosses and elite leaders. ──
+
+#[derive(Component)]
+pub(super) struct FoeLabel(Entity);
+
+#[derive(Component)]
+pub(super) struct FoeLabeled;
+
+#[allow(clippy::type_complexity)]
+pub(super) fn foe_labels(
+    mut commands: Commands,
+    font: Option<Res<super::hud::HudFont>>,
+    ui_scale: Res<UiScale>,
+    fresh: Query<(Entity, &Enemy), Without<FoeLabeled>>,
+    foes: Query<(&Transform, &Enemy)>,
+    cams: Query<(&Camera, &Transform), With<benilla_world::view::WorldCamera>>,
+    mut labels: Query<(Entity, &FoeLabel, &mut Node, &mut Visibility)>,
+) {
+    let Some(font) = font else { return };
+    for (e, en) in &fresh {
+        commands.entity(e).insert(FoeLabeled);
+        let (text, color) = if en.boss {
+            (en.def.name.to_string(), Color::srgb(1.0, 0.55, 0.15))
+        } else if let Some(name) = champion_name(en.champion) {
+            (format!("{name} {}", en.def.name), Color::srgb(0.45, 0.7, 1.0))
+        } else {
+            continue;
+        };
+        commands.spawn((
+            FoeLabel(e),
+            Node {
+                position_type: PositionType::Absolute,
+                padding: UiRect::axes(Val::Px(4.0), Val::Px(1.0)),
+                ..default()
+            },
+            // Dark backing: readable over Westfall's golden fields and Silithus sand alike.
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
+            GlobalZIndex(4),
+            Visibility::Hidden,
+            super::hud::text_bundle(&font.0, text, 11.0, color),
+        ));
+    }
+    let Ok((cam, cam_tf)) = cams.single() else { return };
+    let s = ui_scale.0.max(0.01);
+    for (label, FoeLabel(target), mut node, mut vis) in &mut labels {
+        let Ok((tf, en)) = foes.get(*target) else {
+            commands.entity(label).despawn();
+            continue;
+        };
+        if en.dead {
+            commands.entity(label).despawn();
+            continue;
+        }
+        // Over the head: higher for bigger monsters.
+        let lift = 2.6 + en.radius * 1.5;
+        let at = cam
+            .world_to_viewport(&GlobalTransform::from(*cam_tf), tf.translation + Vec3::Y * lift)
+            .ok();
+        // Asleep or awake: a sleeping champion's name lets the player choose to engage.
+        let want = if at.is_some() {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *vis != want {
+            *vis = want;
+        }
+        if let Some(p) = at {
+            node.left = Val::Px(p.x / s - 50.0);
+            node.top = Val::Px(p.y / s - 8.0);
+        }
+    }
+}

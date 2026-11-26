@@ -179,6 +179,7 @@ impl Plugin for SurvivorsPlugin {
             .init_resource::<save::SaveState>()
             .add_systems(Update, save::autosave.after(hud::keys))
             .add_systems(Update, items::loot_labels.after(WorldStage::Input))
+            .add_systems(Update, enemies::foe_labels.after(WorldStage::Input))
             .init_resource::<forge::ForgeState>()
             .add_systems(Startup, forge::setup_forge)
             .add_systems(

@@ -180,7 +180,9 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 20. **Richer loot** (`items.rs`): 10 special affixes with real combat effects (life leech, life on
     kill, thorns, dodge (a banked meter, no luck streaks), fortify, magic find, gold find, +N to all
     skill levels, +N projectiles, boss damage); Rare gear may roll one, Epic always, slot-gated for
-    +skills / +projectiles. 10 named **uniques** (Thunderfury, Sulfuras, Band of Accuria...) at 1.2%
+    +skills / +projectiles. 18 named **uniques** (Thunderfury, Sulfuras, Band of Accuria, Rhok'delar
+    with +2 projectiles but -10% power, Ring of the Gilded Hoard...; negatives are prices and do not
+    scale with item level) at 1.2%
     of gear drops (15% for bosses), boosted by magic find. Effects live in `abilities.rs`
     (`cast_abilities`, `apply_hits`), `hero::hurt_hero` and `enemies.rs` (thorns, gold find).
 21. **Build variety** (`gems.rs`, `items.rs`): 8 more trade-off support gems (Greater Multiple

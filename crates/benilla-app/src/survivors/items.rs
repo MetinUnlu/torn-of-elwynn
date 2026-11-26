@@ -1210,6 +1210,92 @@ static UNIQUES: &[UniqueDef] = &[
             (Stat::BossDamage, 0.25),
         ],
     },
+    // Local mod: second wave of uniques, one playstyle each.
+    UniqueDef {
+        name: "Rhok'delar, Longbow of the Ancient Keepers",
+        slot: Slot::Weapon,
+        icon: "Interface\\Icons\\INV_Weapon_Bow_05.blp",
+        mods: &[
+            (Stat::Projectiles, 2.0),
+            (Stat::Reach, 0.25),
+            (Stat::Agility, 18.0),
+            (Stat::Might, -0.10),
+        ],
+    },
+    UniqueDef {
+        name: "Benediction, the Light's Mercy",
+        slot: Slot::Weapon,
+        icon: "Interface\\Icons\\INV_Staff_13.blp",
+        mods: &[
+            (Stat::HolyAmp, 0.55),
+            (Stat::Regen, 4.0),
+            (Stat::LifeLeech, 0.02),
+            (Stat::Intelligence, 14.0),
+        ],
+    },
+    UniqueDef {
+        name: "Helm of the Executioner",
+        slot: Slot::Head,
+        icon: "Interface\\Icons\\INV_Helmet_14.blp",
+        mods: &[
+            (Stat::CritMult, 0.70),
+            (Stat::BossDamage, 0.30),
+            (Stat::MaxHp, -0.10),
+        ],
+    },
+    UniqueDef {
+        name: "Breastplate of the Undying",
+        slot: Slot::Chest,
+        icon: "Interface\\Icons\\INV_Chest_Plate04.blp",
+        mods: &[
+            (Stat::MaxHp, 0.35),
+            (Stat::Fortify, 0.15),
+            (Stat::Armor, 12.0),
+            (Stat::Speed, -0.08),
+        ],
+    },
+    UniqueDef {
+        name: "Shadowcraft Tunic",
+        slot: Slot::Chest,
+        icon: "Interface\\Icons\\INV_Chest_Leather_03.blp",
+        mods: &[
+            (Stat::Dodge, 0.18),
+            (Stat::DoubleHit, 0.12),
+            (Stat::ShadowAmp, 0.25),
+            (Stat::Agility, 12.0),
+        ],
+    },
+    UniqueDef {
+        name: "Gloves of the Hypnotic Flame",
+        slot: Slot::Hands,
+        icon: "Interface\\Icons\\INV_Gauntlets_12.blp",
+        mods: &[
+            (Stat::FireAmp, 0.40),
+            (Stat::Haste, 0.15),
+            (Stat::Area, 0.20),
+        ],
+    },
+    UniqueDef {
+        name: "Sabatons of the Juggernaut",
+        slot: Slot::Feet,
+        icon: "Interface\\Icons\\INV_Boots_Plate_03.blp",
+        mods: &[
+            (Stat::Thorns, 25.0),
+            (Stat::Armor, 10.0),
+            (Stat::LifeOnKill, 6.0),
+            (Stat::Speed, -0.05),
+        ],
+    },
+    UniqueDef {
+        name: "Ring of the Gilded Hoard",
+        slot: Slot::Ring,
+        icon: "Interface\\Icons\\INV_Jewelry_Ring_33.blp",
+        mods: &[
+            (Stat::MagicFind, 0.50),
+            (Stat::GoldFind, 0.60),
+            (Stat::Growth, 0.15),
+        ],
+    },
     UniqueDef {
         name: "Signet of the Unbroken",
         slot: Slot::Ring,
@@ -1232,7 +1318,8 @@ pub(super) fn roll_unique(rng: &mut Rng, item_level: u32) -> Item {
         .iter()
         .map(|&(stat, v)| {
             let scaled = scales_with_level(stat) && !SPECIALS.contains(&stat);
-            (stat, if scaled { v * lv } else { v })
+            // A price (negative) stays put; only the bonuses grow.
+            (stat, if scaled && v > 0.0 { v * lv } else { v })
         })
         .collect();
     let visuals = u.slot.visuals(0);

@@ -1328,6 +1328,7 @@ pub(crate) fn wave_pool(elapsed: f32, tiers: usize) -> [usize; 3] {
 }
 
 /// How many enemies the spawner keeps alive at a point in the run.
+#[allow(dead_code)] // the horde's head count; camps size themselves now
 pub(crate) fn target_alive(elapsed: f32) -> usize {
     ((14.0 + progress(elapsed) * 225.0) as usize).min(220)
 }

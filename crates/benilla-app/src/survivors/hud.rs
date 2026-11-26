@@ -1248,9 +1248,9 @@ pub(super) fn refresh_hud(
     if let Ok(mut t) = texts.p1().single_mut() {
         **t = format!("{:02}:{:02}", secs / 60, secs % 60);
     }
-    let kills = run.kills;
+    let (kills, gold) = (run.kills, run.gold);
     if let Ok(mut t) = texts.p2().single_mut() {
-        **t = format!("Kills {kills}");
+        **t = format!("Kills {kills}    Gold {gold}");
     }
     let banner = match run.banner.as_mut() {
         Some((msg, t)) => {

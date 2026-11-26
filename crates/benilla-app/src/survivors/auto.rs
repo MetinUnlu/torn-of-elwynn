@@ -127,6 +127,15 @@ pub(super) fn plan(
         .filter(|d| d.length() < 30.0)
         .min_by(|a, b| a.length().total_cmp(&b.length()))
         .map_or(Vec3::ZERO, |d| d.normalize_or_zero());
+    // Nothing to pick up: hunt the nearest camp, as a player clearing the zone would.
+    if want == Vec3::ZERO {
+        want = foes
+            .iter()
+            .filter(|(_, e)| !e.dead)
+            .map(|(t, _)| flat(t.translation - at))
+            .min_by(|a, b| a.length().total_cmp(&b.length()))
+            .map_or(Vec3::ZERO, |d| d.normalize_or_zero());
+    }
     if want == Vec3::ZERO {
         let a = time.elapsed_secs() * 0.35;
         want = Vec3::new(a.cos(), 0.0, a.sin()) * 0.5;

@@ -246,6 +246,8 @@ pub(super) struct Run {
     pub race: u8,
     pub elapsed: f32,
     pub kills: u32,
+    /// Gold picked up this run.
+    pub gold: u32,
     pub level: u32,
     pub xp: f32,
     pub hp: f32,
@@ -282,6 +284,7 @@ impl Default for Run {
             race: 0,
             elapsed: 0.0,
             kills: 0,
+            gold: 0,
             level: 1,
             xp: 0.0,
             hp: BASE_HP,

@@ -407,7 +407,19 @@ pub fn load_creature_catalog(chain: &mut Chain) -> Result<CreatureCatalog> {
     };
 
     // Best-effort: without it only humanoid NPCs lose their skins; the caller logs `extra_len()`.
-    let extra = load_creature_display_info_extra(chain).unwrap_or_default();
+    #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+    let mut extra = load_creature_display_info_extra(chain).unwrap_or_default();
+    // Local mod: a trimmed Data folder may not ship every baked body atlas. Without one the body
+    // draws nothing (only hair and gear show), so fall back to compositing the body live, as for a
+    // player. Native only: on the web `contains` can cost a request per name.
+    #[cfg(not(target_arch = "wasm32"))]
+    for a in extra.values_mut() {
+        if let Some(bake) = &a.bake_name {
+            if !chain.contains(&format!("Textures\\BakedNpcTextures\\{bake}")) {
+                a.bake_name = None;
+            }
+        }
+    }
 
     Ok(CreatureCatalog {
         display,

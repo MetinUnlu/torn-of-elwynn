@@ -1,5 +1,5 @@
-//! The horde: spawning on a ring outside the view, the chase, contact damage, death, and the
-//! experience gems the dead leave.
+//! The camps: packs standing guard around the battleground that wake when the hero comes near,
+//! the chase, contact damage, death, and the experience, gold and food the dead leave.
 
 use std::collections::HashMap;
 
@@ -35,7 +35,20 @@ pub(super) struct Enemy {
     pub weaken_t: f32,
     pub dots: Vec<Dot>,
     pub dead: bool,
+    /// The camp this enemy guards; a camp wakes together.
+    pub camp: u32,
+    /// Where it stands guard, and walks back to when the hero gets away.
+    pub home: Vec3,
+    /// Awake and hunting the hero; asleep, it holds its ground.
+    pub aggro: bool,
 }
+
+/// How near the hero gets before a camp wakes; a wounded camp hears from further.
+const AGGRO_RADIUS: f32 = 16.0;
+const AGGRO_RADIUS_BOSS: f32 = 20.0;
+const AGGRO_RADIUS_HURT: f32 = 40.0;
+/// Past this the camp gives up the chase and walks home.
+const LEASH_RADIUS: f32 = 48.0;
 
 pub(super) struct Dot {
     pub dps: f32,
@@ -50,6 +63,14 @@ pub(super) struct Dying(f32);
 #[derive(Resource, Default)]
 pub(super) struct Spawner {
     timer: f32,
+    camps: Vec<Camp>,
+    next_camp: u32,
+}
+
+/// A pack standing guard somewhere in the battleground.
+struct Camp {
+    id: u32,
+    pos: Vec3,
 }
 
 /// An enemy died here, worth this much.
@@ -64,6 +85,7 @@ pub(super) struct Loot {
 pub(super) enum GemKind {
     Xp(u32),
     Heal(f32),
+    Gold(u32),
 }
 
 #[derive(Component)]
@@ -79,6 +101,9 @@ fn look_for(kind: GemKind) -> (u32, f32) {
     match kind {
         // `TurkeyLeg.mdx`.
         GemKind::Heal(_) => (114, 2.5),
+        // `GoldPilesmall01.mdx`: a big pile for a big purse.
+        GemKind::Gold(g) if g >= 40 => (2614, 0.9),
+        GemKind::Gold(_) => (2614, 0.45),
         // `BFD_WispSmallPurple.mdx`.
         GemKind::Xp(xp) if xp >= 20 => (1307, 1.0),
         // `BFD_WispSmallGreen.mdx`.
@@ -98,8 +123,9 @@ fn spawn_enemy(
     run: &mut Run,
     def: &'static EnemyDef,
     pos: Vec3,
-    hero: Vec3,
+    face: Vec3,
     boss: bool,
+    camp: u32,
 ) {
     let scale = data::hp_scale(run.elapsed);
     let serial = run.guid();
@@ -116,7 +142,7 @@ fn spawn_enemy(
             sheath: 0,
         },
         pos,
-        yaw_toward(hero - pos),
+        yaw_toward(face - pos),
     );
     let hp = def.hp * scale;
     commands.entity(e).insert((
@@ -139,6 +165,9 @@ fn spawn_enemy(
             weaken_t: 0.0,
             dots: Vec::new(),
             dead: false,
+            camp,
+            home: pos,
+            aggro: false,
         },
         Marks::debuffs(),
     ));
@@ -149,8 +178,15 @@ fn ground(world: &WorldPoint, mut p: Vec3, fallback: f32) -> Vec3 {
     p
 }
 
-/// Keep the horde topped up on a ring outside the view, with the bosses and the encircling waves
-/// on the clock.
+/// How many camps stand in a battleground at once: more room, more camps.
+fn camp_target(leash: f32) -> usize {
+    ((leash / 15.0) as usize).clamp(3, 10)
+}
+
+/// Camps stand guard around the battleground, each asleep until the hero comes near. A cleared
+/// camp is replaced somewhere out of sight, so there is always a next pack to hunt. On the old
+/// boss clock ([`data::BOSS_EVERY_SECS`]) one of the zone's bosses makes camp, in order.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn spawn_enemies(
     mut commands: Commands,
     time: Res<Time>,
@@ -166,60 +202,75 @@ pub(super) fn spawn_enemies(
     if run.dead_t.is_some() {
         return;
     }
-    let hpos = h.translation;
-    let elapsed = run.elapsed;
-    let roster = data::roster(selection.map);
-    let pool = data::wave_pool(elapsed, roster.enemies.len());
-
-    let due_bosses = ((elapsed / data::BOSS_EVERY_SECS) as u32).min(roster.bosses.len() as u32);
-    while run.bosses < due_bosses {
-        let def = &roster.bosses[run.bosses as usize];
-        let a = rng.range(0.0, std::f32::consts::TAU);
-        let pos = ground(
-            &world,
-            hpos + Vec3::new(a.cos(), 0.0, a.sin()) * 30.0,
-            hpos.y,
-        );
-        spawn_enemy(&mut commands, &mut run, def, pos, hpos, true);
-        run.bosses += 1;
-        run.banner = Some((format!("{} approaches!", def.name), 4.0));
-    }
-
-    // Half way between bosses, a closing ring of the moment's weakest.
-    let due_rings = ((elapsed + data::BOSS_EVERY_SECS / 2.0) / data::BOSS_EVERY_SECS) as u32;
-    if run.rings < due_rings {
-        run.rings = due_rings;
-        let def = &roster.enemies[pool[0]];
-        let n = 28 + (data::progress(elapsed) * 60.0) as usize;
-        for i in 0..n {
-            let a = i as f32 / n as f32 * std::f32::consts::TAU;
-            let pos = ground(
-                &world,
-                hpos + Vec3::new(a.cos(), 0.0, a.sin()) * 26.0,
-                hpos.y,
-            );
-            spawn_enemy(&mut commands, &mut run, def, pos, hpos, false);
-        }
-        run.banner = Some(("They're surrounding you!".into(), 3.0));
-    }
-
     spawner.timer -= time.delta_secs();
     if spawner.timer > 0.0 {
         return;
     }
-    spawner.timer = 0.12;
-    let alive = enemies.iter().filter(|e| !e.dead).count();
-    let target = data::target_alive(elapsed);
-    if alive >= target {
+    spawner.timer = 0.5;
+    let hpos = h.translation;
+    let map = selection.stage_def();
+    let center = hero::arena(map);
+
+    // A camp with nobody left standing is cleared.
+    let mut alive: HashMap<u32, usize> = HashMap::new();
+    for e in enemies.iter().filter(|e| !e.dead) {
+        *alive.entry(e.camp).or_default() += 1;
+    }
+    let before = spawner.camps.len();
+    spawner.camps.retain(|c| alive.contains_key(&c.id));
+    if spawner.camps.len() < before && run.banner.is_none() {
+        run.banner = Some(("Camp cleared!".into(), 2.0));
+    }
+
+    let roster = data::roster(selection.map);
+    if roster.enemies.is_empty() {
         return;
     }
-    let n = (((target - alive) as f32) / 6.0).ceil().min(4.0) as usize;
-    for _ in 0..n {
-        let def = &roster.enemies[pool[rng.index(pool.len())]];
+    let want = camp_target(map.leash);
+    // Out of sight of the hero, and apart from each other, scaled down for a small arena.
+    let min_hero = (map.leash * 0.3).clamp(12.0, 35.0);
+    let min_apart = (map.leash * 0.2).clamp(8.0, 22.0);
+    // A boss whose time has come makes camp even when the zone is full.
+    let mut boss_due = (run.bosses as usize) < roster.bosses.len()
+        && run.elapsed >= (run.bosses + 1) as f32 * data::BOSS_EVERY_SECS;
+    let mut tries = 0;
+    while (spawner.camps.len() < want || boss_due) && tries < 40 {
+        tries += 1;
         let a = rng.range(0.0, std::f32::consts::TAU);
-        let r = rng.range(34.0, 42.0);
-        let pos = ground(&world, hpos + Vec3::new(a.cos(), 0.0, a.sin()) * r, hpos.y);
-        spawn_enemy(&mut commands, &mut run, def, pos, hpos, false);
+        let r = map.leash * 0.9 * rng.f32().sqrt();
+        let p = center + Vec3::new(a.cos(), 0.0, a.sin()) * r;
+        if flat(p - hpos).length() < min_hero
+            || spawner
+                .camps
+                .iter()
+                .any(|c| flat(c.pos - p).length() < min_apart)
+        {
+            continue;
+        }
+        let p = ground(&world, p, hpos.y);
+        let id = spawner.next_camp;
+        spawner.next_camp += 1;
+        let boss = std::mem::take(&mut boss_due);
+        let pool = data::wave_pool(run.elapsed, roster.enemies.len());
+        let n = if boss {
+            4
+        } else {
+            3 + (data::progress(run.elapsed) * 5.0) as usize + rng.index(3)
+        };
+        for i in 0..n {
+            let def = &roster.enemies[pool[rng.index(pool.len())]];
+            let a = i as f32 / n as f32 * std::f32::consts::TAU + rng.range(0.0, 0.6);
+            let out = Vec3::new(a.cos(), 0.0, a.sin());
+            let at = ground(&world, p + out * rng.range(2.0, 5.0), p.y);
+            spawn_enemy(&mut commands, &mut run, def, at, at + out, false, id);
+        }
+        if boss {
+            let def = &roster.bosses[run.bosses as usize];
+            spawn_enemy(&mut commands, &mut run, def, p, p + Vec3::X, true, id);
+            run.bosses += 1;
+            run.banner = Some((format!("{} has made camp nearby!", def.name), 4.0));
+        }
+        spawner.camps.push(Camp { id, pos: p });
     }
 }
 
@@ -256,6 +307,27 @@ pub(super) fn move_enemies(
     let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
     for (i, b) in bodies.iter().enumerate() {
         grid.entry(key(b.1)).or_default().push(i);
+    }
+    // A camp wakes as one: when the hero comes near any of it, or near a wounded one from further
+    // off. An awake camp stays awake until the hero has left it behind.
+    let mut waking: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    if !hero_down {
+        for (_, tf, e, _) in enemies.iter() {
+            if e.dead {
+                continue;
+            }
+            let d = flat(hpos - tf.translation).length();
+            let reach = if e.hp < e.max_hp {
+                AGGRO_RADIUS_HURT
+            } else if e.boss {
+                AGGRO_RADIUS_BOSS
+            } else {
+                AGGRO_RADIUS
+            };
+            if d <= reach || (e.aggro && d <= LEASH_RADIUS) {
+                waking.insert(e.camp);
+            }
+        }
     }
     let mut push: HashMap<Entity, Vec3> = HashMap::with_capacity(bodies.len());
     for (i, &(ent, pos, r)) in bodies.iter().enumerate() {
@@ -314,30 +386,33 @@ pub(super) fn move_enemies(
         let to_hero = flat(hpos - pos);
         let dist = to_hero.length();
 
-        // Strays far behind are brought back in front, as the reference genre does.
-        if dist > 75.0 {
-            let back = hpos + to_hero.normalize_or_zero() * 38.0;
-            tf.translation = ground(&world, back, hpos.y);
-            continue;
+        let was = e.aggro;
+        e.aggro = waking.contains(&e.camp) && dist <= LEASH_RADIUS;
+        if e.aggro && !was && e.boss {
+            run.banner = Some((format!("{} attacks!", e.def.name), 3.0));
         }
 
-        // Under Fade the horde has lost the hero: it mills where it stands.
-        let lost = run.mobile.vanish_t > 0.0 && !e.boss;
+        // Under Fade the camp has lost the hero: it mills where it stands.
+        let lost = run.mobile.vanish_t > 0.0 && !e.boss && e.aggro;
         let held = e.stun_t > 0.0 || e.root_t > 0.0 || lost;
         let contact = dist <= HERO_RADIUS + e.radius + 0.35;
         let mut step = Vec3::ZERO;
         let mut speed = 0.0;
-        if !held && !hero_down {
-            let dir = if e.fear_t > 0.0 {
-                -to_hero.normalize_or_zero()
+        if !held {
+            // Awake it hunts the hero (or flees under fear); asleep it walks back to its post.
+            let (dir, go) = if e.aggro && e.fear_t > 0.0 {
+                (-to_hero.normalize_or_zero(), true)
+            } else if e.aggro {
+                (to_hero.normalize_or_zero(), !contact)
             } else {
-                to_hero.normalize_or_zero()
+                let home = flat(e.home - pos);
+                (home.normalize_or_zero(), home.length() > 1.5)
             };
-            if !contact || e.fear_t > 0.0 {
-                speed = e.speed * e.slow;
+            if go {
+                speed = e.speed * e.slow * if e.aggro { 1.0 } else { 0.7 };
                 step = dir * speed;
             }
-            if dir != Vec3::ZERO {
+            if (e.aggro || go) && dir != Vec3::ZERO {
                 let target = Quat::from_rotation_y(yaw_toward(dir));
                 tf.rotation = tf.rotation.slerp(target, (dt * 10.0).min(1.0));
             }
@@ -355,6 +430,7 @@ pub(super) fn move_enemies(
         }
 
         if contact
+            && e.aggro
             && !lost
             && e.stun_t <= 0.0
             && e.fear_t <= 0.0
@@ -425,6 +501,20 @@ pub(super) fn drop_loot(
             let heal = GemKind::Heal(if d.boss { 1000.0 } else { 30.0 });
             spawn_gem(&mut commands, run.guid(), d.pos + Vec3::X * 0.8, heal);
         }
+        // Gold: most kills drop a little, a boss a hoard.
+        if d.boss || rng.f32() < 0.55 {
+            let gold = if d.boss {
+                50 + d.xp * 10
+            } else {
+                (d.xp as f32 * rng.range(1.0, 3.0)).ceil() as u32
+            };
+            spawn_gem(
+                &mut commands,
+                run.guid(),
+                d.pos + Vec3::Z * 0.8,
+                GemKind::Gold(gold.max(1)),
+            );
+        }
         if count >= MAX_GEMS && !d.boss {
             if let Some(mut g) = gems.iter_mut().find(|g| matches!(g.kind, GemKind::Xp(_))) {
                 if let GemKind::Xp(xp) = &mut g.kind {
@@ -477,6 +567,7 @@ pub(super) fn collect_gems(
             match g.kind {
                 GemKind::Xp(xp) => run.xp += xp as f32 * data::XP_RATE * stats.growth,
                 GemKind::Heal(hp) => run.hp = (run.hp + hp).min(stats.max_hp),
+                GemKind::Gold(g) => run.gold += g,
             }
             commands.entity(e).despawn();
             continue;

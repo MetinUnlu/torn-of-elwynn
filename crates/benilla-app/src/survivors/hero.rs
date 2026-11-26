@@ -24,6 +24,9 @@ pub(super) struct Hero {
 /// The body radius enemies stop at.
 pub(super) const HERO_RADIUS: f32 = 0.7;
 
+/// The hero's size; the local mod's giant test was 10.0.
+const HERO_SCALE: f32 = 1.0;
+
 /// The hop's initial upward speed and the gravity that brings it back down — the reference
 /// `CMovement` jump seed and gravity (`player/state.rs`'s `JUMP_SPEED` / `GRAVITY`).
 const JUMP_SPEED: f32 = 7.955_547;
@@ -44,9 +47,9 @@ const ZOOM_MAX: f32 = 70.0;
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum CamMode {
     /// Locked top-down (58°), laptop-friendly — the original feel.
-    #[default]
     Fixed,
-    /// Unlocked: a mouse drag swings and tilts it around the hero.
+    /// Unlocked: a mouse drag swings and tilts it around the hero. The local mod's default.
+    #[default]
     Orbit,
 }
 
@@ -68,7 +71,7 @@ impl Default for CamRig {
             orbit: 0.6,
             yaw: 0.0,
             pitch: FIXED_PITCH,
-            mode: CamMode::Fixed,
+            mode: CamMode::Orbit,
         }
     }
 }
@@ -112,7 +115,7 @@ pub(super) fn spawn_hero(
         &UnitSpec {
             serial,
             display,
-            scale: 1.0,
+            scale: HERO_SCALE,
             level: 60,
             faction: units::FACTION_FRIENDLY,
             bytes0,

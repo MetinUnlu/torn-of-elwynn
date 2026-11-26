@@ -838,7 +838,10 @@ pub(super) fn apply_hits(
                 champion: en.champion > 0,
             });
             run.kills += 1;
-            if en.boss {
+            if en.boss && !en.area_boss {
+                run.banner = Some((format!("{} slain!", en.def.name), 2.5));
+            }
+            if en.area_boss {
                 run.bosses += 1;
                 run.road_boss_slain = true;
                 run.banner = Some((

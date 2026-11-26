@@ -197,18 +197,28 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     level, XP, gold, tree, points, tier, gear, skills, sockets, bag and stash. Delete the file to start
     that class fresh.
 
+25. **All six zones have real roads**: Gurubashi Arena (camp on Stranglethorn's north-east road,
+    boss inside the arena), Fire Plume Ridge (camp south-east of the volcano, trail round its south
+    side; kept off Kalimdor tile column 33, whose western neighbours are missing, which hung the
+    loading screen), Gates of Ahn'Qiraj (camp on Silithus's northern track, south to the Gates).
+26. **Fixes**: only the road's end boss (`Enemy::area_boss`) opens the exit portal (elite pack
+    leaders used to, ending a road after one elite); the camera arm keeps a floor (4.5 yd for solids,
+    9 yd for canopies) so jungles don't collapse the view into the hero.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.
 - Some humanoid enemies (Defias) look naked: their clothing textures are missing from the data.
 - Early game is easy for a ranged Mage (the test hero was never hit).
+- The auto-player walks straight at monsters and can wedge itself against jungle trees off the road
+  (Stranglethorn); a human walks around. Teaching it to follow the road polyline would fix tests.
 - The 15-minute victory timer (`data::VICTORY_SECS`) is still on.
 
 ## Next steps
 
 1. **Playtest** the new loot, forge, champion packs and saves by hand (the auto player never clicks).
-2. **More zones**: Gurubashi Arena, Fire Plume Ridge and Gates of Ahn'Qiraj still use the 120-yard
-   placeholder road; trace them with `minimap_stitch` like Westfall and Duskwood.
+2. **Zone polish**: the six roads are traced; each zone could get its own town dressing (today every
+   zone reuses the Northshire layout from `town_scene.rs`) and themed packs along the road.
 3. **Balance**: early monsters are too weak for a ranged hero; tune the champion share and affix
    numbers; consider a "new character" button in the menu (today: delete the save file).
 

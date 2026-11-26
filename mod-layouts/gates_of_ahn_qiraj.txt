@@ -1,0 +1,15 @@
+# Silithus: camp on the northern track -> south past the hives to the Gates of Ahn'Qiraj
+# Traced on the stitched minimap (minimap_stitch example), WoW world coordinates.
+town_center -7225.0 1020.8 5.0
+clear_radius -7225.0 1020.8 30.0
+
+road_packs 50
+road_wp -7381.2 1029.2
+road_wp -7558.3 1058.3
+road_wp -7708.3 1120.8
+road_wp -7808.3 1204.2
+road_wp -7891.7 1308.3
+road_wp -7964.6 1391.7
+road_wp -8058.3 1464.6
+road_wp -8162.5 1531.2
+clear_radius -8162.5 1531.2 24.0

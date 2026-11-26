@@ -39,6 +39,9 @@ pub(super) struct Enemy {
     pub dead: bool,
     /// Local mod: champion affix (0 none), see [`CHAMPION_AFFIXES`].
     pub champion: u8,
+    /// Local mod: the road's end boss; only its death opens the exit portal (elite pack leaders
+    /// share the `boss` flag for their toughness, not for this).
+    pub area_boss: bool,
     /// The camp this enemy guards; a camp wakes together.
     pub camp: u32,
     /// Where it stands guard, and walks back to when the hero gets away.
@@ -207,7 +210,7 @@ fn spawn_enemy(
     boss: bool,
     camp: u32,
 ) {
-    spawn_enemy_ex(commands, run, def, pos, face, boss, camp, 0);
+    spawn_enemy_ex(commands, run, def, pos, face, boss, camp, 0, false);
 }
 
 /// [`spawn_enemy`] with a champion affix (`0` for none): tougher, bigger, worth double.
@@ -221,6 +224,7 @@ fn spawn_enemy_ex(
     boss: bool,
     camp: u32,
     champion: u8,
+    area_boss: bool,
 ) {
     let (_, c_hp, c_dmg, c_speed, c_size) = usize::from(champion)
         .checked_sub(1)
@@ -268,6 +272,7 @@ fn spawn_enemy_ex(
             dots: Vec::new(),
             dead: false,
             champion,
+            area_boss,
             camp,
             home: pos,
             aggro: false,
@@ -598,7 +603,7 @@ pub(super) fn spawn_enemies(
                 }
             }
             let leader = pack.elite && m == 0;
-            spawn_enemy_ex(&mut commands, &mut run, def, at, at + out, leader, id, champion);
+            spawn_enemy_ex(&mut commands, &mut run, def, at, at + out, leader, id, champion, false);
         }
         pack.spawned = true;
         pack.camp_id = Some(id);
@@ -633,7 +638,7 @@ pub(super) fn spawn_enemies(
         let id = spawner.next_camp;
         spawner.next_camp += 1;
         let bdef = &roster.bosses[(run.tier.saturating_sub(1) as usize) % roster.bosses.len()];
-        spawn_enemy(&mut commands, &mut run, bdef, bp, hpos, true, id);
+        spawn_enemy_ex(&mut commands, &mut run, bdef, bp, hpos, true, id, 0, true);
         for i in 0..2 {
             let def = &roster.enemies[pool[rng.index(pool.len())]];
             let out = if i == 0 { Vec3::X * 3.2 } else { Vec3::Z * 3.2 };

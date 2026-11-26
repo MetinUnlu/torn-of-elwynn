@@ -1,0 +1,17 @@
+# Stranglethorn: a camp on the north-east road -> south-west down to the Gurubashi Arena (boss in the ring)
+# Traced on the stitched minimap (minimap_stitch example), WoW world coordinates.
+town_center -12500.0 -402.1 22.0
+clear_radius -12500.0 -402.1 30.0
+
+road_packs 46
+road_wp -12641.7 -370.8
+road_wp -12735.4 -350.0
+road_wp -12891.7 -312.5
+road_wp -13058.3 -266.7
+road_wp -13179.2 -204.2
+road_wp -13237.5 -116.7
+road_wp -13270.8 -20.8
+road_wp -13304.2 87.5
+road_wp -13262.5 170.8
+road_wp -13214.6 243.7
+clear_radius -13214.6 243.7 24.0

@@ -555,6 +555,10 @@ pub(super) fn drop_stray_buttons(
     }
 }
 
+/// Local mod: the closest a wall or trunk may pull the camera, and the closest a leafy canopy may.
+const CAM_MIN_SOLID: f32 = 4.5;
+const CAM_MIN_CANOPY: f32 = 9.0;
+
 /// Local mod: sweep the camera boom against walls, roofs, terrain, rocks, trunks, and leafy
 /// tree canopies; snap in on obstruction and ease smoothly back out once clear.
 fn resolve_camera_arm(
@@ -566,11 +570,13 @@ fn resolve_camera_arm(
     current_dist: f32,
     dt: f32,
 ) -> f32 {
+    // Local mod: floors, so a dense jungle or a bush never collapses the view into the hero's
+    // head (a top-down ARPG reads better seeing through leaves than hugging the hero).
     let mut open = collision
         .cast_camera(look, arm_dir * desired_dist, false)
-        .map_or(desired_dist, |d| d.max(0.6));
+        .map_or(desired_dist, |d| d.max(CAM_MIN_SOLID.min(desired_dist)));
     if let Some(hit) = canopies.and_then(|c| c.ray_hit(look, arm_dir, open)) {
-        open = open.min((hit - 0.5).max(3.5));
+        open = open.min((hit - 0.5).max(CAM_MIN_CANOPY.min(desired_dist)));
     }
     let clamped = current_dist.min(desired_dist);
     if open < clamped {
@@ -940,7 +946,8 @@ mod tests {
         use benilla_world::terrain_stream::{CanopyOccluders, CanopyVolume};
         let mut app = collision_world(vec![flat_floor(), wall_at_x3()]);
         let look = Vec3::new(0.0, 1.4, 0.0);
-        // Aiming +X toward the wall at x = 3 pulls a 20-yd boom inside x = 3.
+        // Aiming +X toward the wall at x = 3 pulls a 20-yd boom in, but never closer than the
+        // local mod's floor (`CAM_MIN_SOLID`), so foliage can't collapse the view.
         let pulled = app
             .world_mut()
             .run_system_once(move |col: WorldCollision| {
@@ -948,8 +955,8 @@ mod tests {
             })
             .unwrap();
         assert!(
-            pulled < 3.0 && pulled > 2.0,
-            "camera must pull in short of wall at x=3, got {pulled}"
+            (pulled - CAM_MIN_SOLID).abs() < 0.01,
+            "camera must pull in to its floor before the wall at x=3, got {pulled}"
         );
         // Turning away (-X, clear) eases smoothly back out rather than snapping instantly.
         let eased = app
@@ -981,7 +988,7 @@ mod tests {
             })
             .unwrap();
         assert!(
-            canopy_pulled < 8.0,
+            canopy_pulled < 10.0,
             "camera must pull under overhead canopy, got {canopy_pulled}"
         );
     }

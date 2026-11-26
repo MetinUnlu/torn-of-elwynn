@@ -22,6 +22,9 @@ const ELWYNN_DEFAULT: &str = include_str!("../../../../mod-layouts/elwynn_forest
 // Local mod: the other traced zones ship inside the exe too; a file on disk still overrides.
 const WESTFALL_DEFAULT: &str = include_str!("../../../../mod-layouts/westfall.txt");
 const DUSKWOOD_DEFAULT: &str = include_str!("../../../../mod-layouts/duskwood.txt");
+const GURUBASHI_DEFAULT: &str = include_str!("../../../../mod-layouts/gurubashi_arena.txt");
+const FIRE_PLUME_DEFAULT: &str = include_str!("../../../../mod-layouts/fire_plume_ridge.txt");
+const AHN_QIRAJ_DEFAULT: &str = include_str!("../../../../mod-layouts/gates_of_ahn_qiraj.txt");
 
 /// One custom prop entry parsed from a zone layout file.
 #[derive(Clone, Debug, PartialEq)]
@@ -181,6 +184,9 @@ fn read_layout_text(map: &MapDef) -> Option<String> {
         "elwynn_forest" => Some(ELWYNN_DEFAULT.to_string()),
         "westfall" => Some(WESTFALL_DEFAULT.to_string()),
         "duskwood" => Some(DUSKWOOD_DEFAULT.to_string()),
+        "gurubashi_arena" => Some(GURUBASHI_DEFAULT.to_string()),
+        "fire_plume_ridge" => Some(FIRE_PLUME_DEFAULT.to_string()),
+        "gates_of_ahn_qiraj" => Some(AHN_QIRAJ_DEFAULT.to_string()),
         _ => None,
     }
 }

@@ -1,0 +1,16 @@
+# Un'Goro: camp south-east of the volcano -> west along its south side -> boss at its western foot (kept off tile column 33, whose western neighbours are missing from the data)
+# Traced on the stitched minimap (minimap_stitch example), WoW world coordinates.
+town_center -7200.0 -1737.5 -184.0
+clear_radius -7200.0 -1737.5 30.0
+
+road_packs 50
+road_wp -7408.3 -1783.3
+road_wp -7470.8 -1658.3
+road_wp -7491.7 -1533.3
+road_wp -7481.2 -1408.3
+road_wp -7481.2 -1283.3
+road_wp -7450.0 -1158.3
+road_wp -7366.7 -1100.0
+road_wp -7266.7 -1083.3
+road_wp -7200.0 -1108.3
+clear_radius -7200.0 -1108.3 24.0

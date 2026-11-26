@@ -215,7 +215,8 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.
-- Loot labels were not caught in a screenshot yet (the auto-player picks drops up within a second).
+- Loot labels are verified: auto mode drops a unique and an Epic in town out of pickup range and
+  saves `loot.png`.
 - Some humanoid enemies (Defias) look naked: the engine already composites NPC armour
   (`entities/attach/mod.rs` passes `worn.bodyslots` into `skin_key` for units too), but the armour
   texture components themselves are missing from the trimmed data, so nothing can be painted.

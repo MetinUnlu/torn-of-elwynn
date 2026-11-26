@@ -27,6 +27,8 @@ pub(super) struct Auto {
     /// A random heading held for a moment to back out of a pocket between trunks and logs.
     wiggle: Vec3,
     wiggle_t: f32,
+    /// Local mod: the loot-label check's drop is on the ground.
+    loot_dropped: bool,
     class: usize,
     /// An index into [`data::MAPS`].
     map: usize,
@@ -126,6 +128,7 @@ pub(super) fn from_env() -> Option<Auto> {
         ignore_t: 0.0,
         wiggle: Vec3::ZERO,
         wiggle_t: 0.0,
+        loot_dropped: false,
     })
 }
 
@@ -417,11 +420,38 @@ pub(super) fn drive(
                     }
                     next.set(Phase::SkillTree);
                     auto.wait = 0.0;
+                } else if auto.seen.iter().any(|s| s == "tree")
+                    && !auto.seen.iter().any(|s| s == "loot")
+                {
+                    // Local mod: drop a unique and an Epic just outside pickup range, then shoot
+                    // the screen, so the loot labels can be checked.
+                    if !auto.loot_dropped {
+                        if let Ok((tf, _)) = heroes.single() {
+                            let at = tf.translation;
+                            let uniq = super::items::roll_unique(&mut rng, 5);
+                            let epic = super::items::roll_gear_for_level(
+                                &mut rng,
+                                5,
+                                super::items::Slot::Ring,
+                                0,
+                                super::cards::Rarity::Epic,
+                            );
+                            let g = run.guid();
+                            super::items::spawn_ground(&mut commands, g, at + Vec3::new(7.0, 0.0, 3.0), uniq);
+                            let g = run.guid();
+                            super::items::spawn_ground(&mut commands, g, at + Vec3::new(7.0, 0.0, -3.5), epic);
+                            auto.loot_dropped = true;
+                            auto.wait = 0.0;
+                        }
+                    } else if auto.wait > 1.5 {
+                        auto.capture_once(&mut commands, "loot".into());
+                    }
                 } else if auto.wait > 1.8
                     && auto.seen.iter().any(|s| s == "town")
                     && auto.seen.iter().any(|s| s == "gems")
                     && auto.seen.iter().any(|s| s == "inventory")
                     && auto.seen.iter().any(|s| s == "tree")
+                    && auto.seen.iter().any(|s| s == "loot")
                 {
                     if let Ok((mut tf, mut hm)) = heroes.single_mut() {
                         let stage = selection.stage.min(data::MAPS.len() - 1);

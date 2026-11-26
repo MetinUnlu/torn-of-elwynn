@@ -238,6 +238,9 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     wisp, banner), saved, and pay for the matching forge craft before gold. Verified: a Westfall run
     picked one up and the save holds `orbs 1 0 0`.
 
+34. **Death costs gold** (`hud.rs`, RespawnTown): respawning in town drops 10% of the gold carried;
+    gear, stash and orbs are kept (Diablo softcore).
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.

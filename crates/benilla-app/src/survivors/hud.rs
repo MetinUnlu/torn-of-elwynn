@@ -899,7 +899,7 @@ pub(super) fn setup_hud(
                 },
             ))
             .with_children(|b| {
-                b.spawn(text(f, "Respawn in Town", 21.0, Color::srgb(0.3, 1.0, 0.45)));
+                b.spawn(text(f, "Respawn in Town (-10% gold)", 21.0, Color::srgb(0.3, 1.0, 0.45)));
             });
             root.spawn((
                 edged_button(UiAction::MainMenu, BUTTON, GOLD),
@@ -1178,6 +1178,14 @@ pub(super) fn buttons(
                                 run, stage, layouts, &mut tf, &mut hm, world, collision,
                             );
                         }
+                        // Local mod: softcore death costs a tenth of the gold carried.
+                        let lost = run.gold / 10;
+                        run.gold -= lost;
+                        run.version += 1;
+                        run.banner = Some((
+                            format!("You died and dropped {lost} gold. Gear and stash are safe."),
+                            4.0,
+                        ));
                         next.set(Phase::Playing);
                     }
                     (UiAction::RecallTown, Phase::Playing)

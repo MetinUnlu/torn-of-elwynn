@@ -245,7 +245,8 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     tier 2 rolls one modifier and one more every three tiers (max 3), picked from the tier number:
     Swift, Brutal, Hardy, Swarming (+2 per pack), Rich, Savage. Each raises monster health, damage,
     speed or pack size and adds magic find to drops; the road HUD shows them after the tier
-    ("Elwynn Forest T5 (Brutal, Swarming)"). Unit-tested; not yet seen in game (needs tier 2+).
+    ("Elwynn Forest T5 (Swarming, Swift)"). Seen in game with `WOW_SURVIVORS_TIER=5` (auto mode
+    starts the road at that tier); tier 5 was visibly harder (slower kills, the Mage took damage).
 
 ## Known issues / not verified
 

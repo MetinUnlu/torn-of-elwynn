@@ -342,6 +342,13 @@ pub(super) fn drive(
             } else if auto.wait > 2.0 && auto.wait < 3.0 {
                 auto.capture_once(&mut commands, "menu".into());
             } else if auto.wait > 3.0 && hud::start_run(&mut run, &mut selection) {
+                // Local mod: `WOW_SURVIVORS_TIER=<n>` starts the road at that tier (map modifiers).
+                if let Some(t) = std::env::var("WOW_SURVIVORS_TIER")
+                    .ok()
+                    .and_then(|v| v.parse::<u32>().ok())
+                {
+                    run.tier = t.max(1);
+                }
                 info!(
                     "survivors auto: run begins as {} at {}",
                     run.class.name,

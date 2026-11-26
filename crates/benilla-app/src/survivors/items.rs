@@ -594,6 +594,16 @@ pub(super) fn apply(s: &mut Stats, stat: Stat, v: f32) {
         Stat::HolyAmp => s.holy_amp += v,
         Stat::NatureAmp => s.nature_amp += v,
         Stat::PhysAmp => s.phys_amp += v,
+        Stat::LifeLeech => s.life_leech += v,
+        Stat::LifeOnKill => s.life_on_kill += v,
+        Stat::Thorns => s.thorns += v,
+        Stat::Dodge => s.dodge += v,
+        Stat::Fortify => s.fortify += v,
+        Stat::MagicFind => s.magic_find += v,
+        Stat::GoldFind => s.gold_find += v,
+        Stat::SkillLevels => s.skill_levels += v,
+        Stat::Projectiles => s.projectiles += v,
+        Stat::BossDamage => s.boss_damage += v,
     }
 }
 
@@ -639,6 +649,16 @@ pub(super) fn mod_text(stat: Stat, v: f32) -> String {
         Stat::HolyAmp => format!("+{} Holy damage", pct(v)),
         Stat::NatureAmp => format!("+{} Nature damage", pct(v)),
         Stat::PhysAmp => format!("+{} Physical damage", pct(v)),
+        Stat::LifeLeech => format!("{} of damage leeched as Life", pct(v)),
+        Stat::LifeOnKill => format!("+{} Life gained on kill", flat(v)),
+        Stat::Thorns => format!("Reflects {} damage to attackers", flat(v)),
+        Stat::Dodge => format!("+{} Chance to dodge hits", pct(v)),
+        Stat::Fortify => format!("{} less damage taken", pct(v)),
+        Stat::MagicFind => format!("+{} Magic find (more and better items)", pct(v)),
+        Stat::GoldFind => format!("+{} Gold found", pct(v)),
+        Stat::SkillLevels => format!("+{} to all Skill levels", flat(v)),
+        Stat::Projectiles => format!("+{} Projectiles", flat(v)),
+        Stat::BossDamage => format!("+{} Damage to bosses and elites", pct(v)),
     }
 }
 
@@ -667,6 +687,15 @@ fn roll_range(stat: Stat) -> (f32, f32) {
         | Stat::HolyAmp
         | Stat::NatureAmp
         | Stat::PhysAmp => (0.07, 0.16),
+        Stat::LifeLeech => (0.008, 0.02),
+        Stat::LifeOnKill => (2.0, 5.0),
+        Stat::Thorns => (4.0, 10.0),
+        Stat::Dodge => (0.03, 0.07),
+        Stat::Fortify => (0.03, 0.07),
+        Stat::MagicFind => (0.08, 0.20),
+        Stat::GoldFind => (0.12, 0.30),
+        Stat::SkillLevels | Stat::Projectiles => (1.0, 1.0),
+        Stat::BossDamage => (0.08, 0.18),
     }
 }
 
@@ -677,7 +706,20 @@ fn roll_range(stat: Stat) -> (f32, f32) {
 fn scales_with_level(stat: Stat) -> bool {
     !matches!(
         stat,
-        Stat::Haste | Stat::Crit | Stat::CritMult | Stat::Reach | Stat::Speed | Stat::DoubleHit
+        Stat::Haste
+            | Stat::Crit
+            | Stat::CritMult
+            | Stat::Reach
+            | Stat::Speed
+            | Stat::DoubleHit
+            | Stat::LifeLeech
+            | Stat::Dodge
+            | Stat::Fortify
+            | Stat::MagicFind
+            | Stat::GoldFind
+            | Stat::SkillLevels
+            | Stat::Projectiles
+            | Stat::BossDamage
     )
 }
 
@@ -718,6 +760,16 @@ fn suffix(stat: Stat) -> &'static str {
         Stat::HolyAmp => "Radiance",
         Stat::NatureAmp => "Storms",
         Stat::PhysAmp => "Might",
+        Stat::LifeLeech => "the Leech",
+        Stat::LifeOnKill => "the Vulture",
+        Stat::Thorns => "Thorns",
+        Stat::Dodge => "Evasion",
+        Stat::Fortify => "the Fortress",
+        Stat::MagicFind => "Fortune",
+        Stat::GoldFind => "Greed",
+        Stat::SkillLevels => "Mastery",
+        Stat::Projectiles => "Volleys",
+        Stat::BossDamage => "the Slayer",
     }
 }
 
@@ -754,8 +806,40 @@ pub(super) const SECONDARY_AND_AMP_STATS: [Stat; 9] = [
     Stat::Magnet,
 ];
 
+/// Local mod: build-defining specials; Rare gear may roll one, Epic always does.
+const SPECIALS: [Stat; 10] = [
+    Stat::LifeLeech,
+    Stat::LifeOnKill,
+    Stat::Thorns,
+    Stat::Dodge,
+    Stat::Fortify,
+    Stat::MagicFind,
+    Stat::GoldFind,
+    Stat::SkillLevels,
+    Stat::Projectiles,
+    Stat::BossDamage,
+];
+
+/// A special that suits the slot: +skills only on weapon, head or ring, +projectiles only on
+/// weapon or hands, so those stay rare and slot-defining.
+fn special_for(rng: &mut Rng, slot: Slot) -> Stat {
+    let stat = SPECIALS[rng.index(SPECIALS.len())];
+    match stat {
+        Stat::SkillLevels if !matches!(slot, Slot::Weapon | Slot::Head | Slot::Ring) => {
+            Stat::LifeLeech
+        }
+        Stat::Projectiles if !matches!(slot, Slot::Weapon | Slot::Hands) => Stat::Dodge,
+        s => s,
+    }
+}
+
 fn roll_rarity(rng: &mut Rng, boss: bool) -> Rarity {
-    let r = rng.f32();
+    roll_rarity_mf(rng, boss, 0.0)
+}
+
+/// Local mod: magic find shrinks the roll, so the better tiers come up more often.
+fn roll_rarity_mf(rng: &mut Rng, boss: bool, mf: f32) -> Rarity {
+    let r = rng.f32() / (1.0 + mf.max(0.0));
     if boss {
         if r < 0.35 {
             Rarity::Epic
@@ -781,21 +865,25 @@ pub(super) fn roll_gear(rng: &mut Rng, elapsed: f32, boss: bool) -> Item {
     roll_gear_specific(rng, elapsed, slot, base_idx, rarity)
 }
 
-/// Local mod: roll gear for an explicit item level (drops, quartermaster, admin).
-pub(super) fn roll_gear_for_level(
-    rng: &mut Rng,
-    item_level: u32,
-    slot: Slot,
-    base_idx: usize,
-    rarity: Rarity,
-) -> Item {
-    let ilvl = item_level.max(1);
+/// Local mod: a fresh set of bonuses for a slot at an item level and rarity: the slot's implicit,
+/// the rarity's extra rolls, then the specials. Drops, the forge and the merchant all share it.
+pub(super) fn roll_mods(rng: &mut Rng, ilvl: u32, slot: Slot, rarity: Rarity) -> Vec<(Stat, f32)> {
     let r_mult = rarity_multiplier(rarity);
     // TEMPORARY SCALING: linear per-ilvl boost paired with rarity multiplier.
     let lv_mult = 1.0 + 0.14 * (ilvl.saturating_sub(1) as f32);
     let roll = |rng: &mut Rng, stat: Stat| {
         let (lo, hi) = roll_range(stat);
-        let mult = if scales_with_level(stat) {
+        // Whole-number specials never scale; the other specials scale gently with rarity.
+        if matches!(stat, Stat::SkillLevels | Stat::Projectiles) {
+            return lo;
+        }
+        let mult = if SPECIALS.contains(&stat) {
+            if scales_with_level(stat) {
+                lv_mult.sqrt() * r_mult.sqrt()
+            } else {
+                r_mult.sqrt()
+            }
+        } else if scales_with_level(stat) {
             lv_mult * r_mult
         } else {
             r_mult
@@ -822,6 +910,34 @@ pub(super) fn roll_gear_for_level(
             None => mods.push((stat, v)),
         }
     }
+    // Local mod: specials. Rare half the time, Epic once, Legendary twice.
+    let specials = match rarity {
+        Rarity::Rare => usize::from(rng.f32() < 0.5),
+        Rarity::Epic => 1,
+        Rarity::Legendary => 2,
+        _ => 0,
+    };
+    for _ in 0..specials {
+        let stat = special_for(rng, slot);
+        if mods.iter().any(|(s, _)| *s == stat) {
+            continue;
+        }
+        let v = roll(rng, stat);
+        mods.push((stat, v));
+    }
+    mods
+}
+
+/// Local mod: roll gear for an explicit item level (drops, quartermaster, admin).
+pub(super) fn roll_gear_for_level(
+    rng: &mut Rng,
+    item_level: u32,
+    slot: Slot,
+    base_idx: usize,
+    rarity: Rarity,
+) -> Item {
+    let ilvl = item_level.max(1);
+    let mods = roll_mods(rng, ilvl, slot, rarity);
     let bases = slot.bases();
     let idx = base_idx.min(bases.len().saturating_sub(1));
     let (base, icons) = bases[idx];
@@ -865,6 +981,277 @@ pub(super) fn roll_gear_specific(
     roll_gear_for_level(rng, ilvl, slot, base_idx, rarity)
 }
 
+// ── Local mod: the forge (Smith Argus). Gold sinks that let a good base become a great item. ──
+
+fn rarity_rank(r: Rarity) -> u32 {
+    match r {
+        Rarity::Common => 1,
+        Rarity::Uncommon => 2,
+        Rarity::Rare => 4,
+        Rarity::Epic => 8,
+        Rarity::Legendary => 16,
+    }
+}
+
+/// What the forge can do to an item, and why not when it can't.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Craft {
+    /// Reroll every bonus, keeping slot, base and rarity.
+    Reforge,
+    /// Raise the rarity one tier and reroll at the new tier.
+    Upgrade,
+    /// Add one build-defining special the item does not have yet.
+    Imbue,
+}
+
+impl Craft {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Craft::Reforge => "Reforge",
+            Craft::Upgrade => "Upgrade Rarity",
+            Craft::Imbue => "Imbue Special",
+        }
+    }
+
+    pub(super) fn blurb(self) -> &'static str {
+        match self {
+            Craft::Reforge => "Reroll every bonus. Keeps the base, slot and rarity.",
+            Craft::Upgrade => "Raise the quality one tier (up to Epic) and reroll at that tier.",
+            Craft::Imbue => "Add a special (leech, dodge, +skills, projectiles...). Max 2 specials.",
+        }
+    }
+
+    /// Gold the forge asks, or the reason it refuses.
+    pub(super) fn cost(self, it: &Item) -> Result<u32, &'static str> {
+        let ItemKind::Gear(_) = it.kind else {
+            return Err("Only gear can be forged.");
+        };
+        if it.rarity == Rarity::Legendary {
+            return Err("A unique's power is fixed: the forge cannot change it.");
+        }
+        let lv = it.item_level.max(1);
+        match self {
+            Craft::Reforge => Ok(15 * lv * rarity_rank(it.rarity)),
+            Craft::Upgrade => match it.rarity {
+                Rarity::Epic => Err("Already Epic: the forge cannot go higher."),
+                r => Ok(60 * lv * rarity_rank(r) * 2),
+            },
+            Craft::Imbue => {
+                let specials = it.mods.iter().filter(|(s, _)| SPECIALS.contains(s)).count();
+                if it.rarity == Rarity::Common {
+                    Err("Common gear cannot hold a special: upgrade it first.")
+                } else if specials >= 2 {
+                    Err("This item already holds two specials.")
+                } else {
+                    Ok(120 + 40 * lv)
+                }
+            }
+        }
+    }
+}
+
+/// Apply a craft to an item in place (the caller has checked and paid [`Craft::cost`]).
+pub(super) fn craft(rng: &mut Rng, it: &mut Item, what: Craft) {
+    let ItemKind::Gear(slot) = it.kind else { return };
+    let ilvl = it.item_level.max(1);
+    match what {
+        Craft::Reforge => it.mods = roll_mods(rng, ilvl, slot, it.rarity),
+        Craft::Upgrade => {
+            it.rarity = match it.rarity {
+                Rarity::Common => Rarity::Uncommon,
+                Rarity::Uncommon => Rarity::Rare,
+                _ => Rarity::Epic,
+            };
+            it.mods = roll_mods(rng, ilvl, slot, it.rarity);
+        }
+        Craft::Imbue => {
+            for _ in 0..12 {
+                let stat = special_for(rng, slot);
+                if it.mods.iter().any(|(s, _)| *s == stat) {
+                    continue;
+                }
+                let (lo, hi) = roll_range(stat);
+                let v = if matches!(stat, Stat::SkillLevels | Stat::Projectiles) {
+                    lo
+                } else {
+                    rng.range(lo, hi) * rarity_multiplier(it.rarity).sqrt()
+                };
+                it.mods.push((stat, v));
+                break;
+            }
+        }
+    }
+    // A fresh name for a fresh item: "<Prefix> <Base> of <last bonus>".
+    let base = it.name.split(" of ").next().unwrap_or(&it.name).to_string();
+    let base = base
+        .split_whitespace()
+        .last()
+        .unwrap_or("Item")
+        .to_string();
+    if let Some(&(last, _)) = it.mods.last() {
+        it.name = match it.rarity {
+            Rarity::Common => base,
+            Rarity::Uncommon => format!("{base} of {}", suffix(last)),
+            _ => format!("{} {base} of {}", PREFIXES[rng.index(PREFIXES.len())], suffix(last)),
+        };
+    }
+}
+
+/// Local mod: a named unique (orange), with fixed bonuses that define a build.
+struct UniqueDef {
+    name: &'static str,
+    slot: Slot,
+    icon: &'static str,
+    mods: &'static [(Stat, f32)],
+}
+
+static UNIQUES: &[UniqueDef] = &[
+    UniqueDef {
+        name: "Thunderfury, Blessed Blade of the Windseeker",
+        slot: Slot::Weapon,
+        icon: "Interface\\Icons\\INV_Sword_39.blp",
+        mods: &[
+            (Stat::NatureAmp, 0.60),
+            (Stat::Haste, 0.15),
+            (Stat::Projectiles, 1.0),
+            (Stat::Damage, 20.0),
+        ],
+    },
+    UniqueDef {
+        name: "Sulfuras, Hand of Ragnaros",
+        slot: Slot::Weapon,
+        icon: "Interface\\Icons\\INV_Hammer_Unique_Sulfuras.blp",
+        mods: &[
+            (Stat::FireAmp, 0.70),
+            (Stat::Area, 0.30),
+            (Stat::Damage, 30.0),
+            (Stat::Strength, 12.0),
+        ],
+    },
+    UniqueDef {
+        name: "Greatstaff of the Guardian",
+        slot: Slot::Weapon,
+        icon: "Interface\\Icons\\INV_Staff_Medivh.blp",
+        mods: &[
+            (Stat::SpellAmp, 0.40),
+            (Stat::SkillLevels, 2.0),
+            (Stat::Intelligence, 20.0),
+            (Stat::Haste, 0.10),
+        ],
+    },
+    UniqueDef {
+        name: "Ashkandi, Greatsword of the Brotherhood",
+        slot: Slot::Weapon,
+        icon: "Interface\\Icons\\INV_Sword_50.blp",
+        mods: &[
+            (Stat::PhysAmp, 0.55),
+            (Stat::CritMult, 0.60),
+            (Stat::DoubleHit, 0.15),
+            (Stat::Strength, 15.0),
+        ],
+    },
+    UniqueDef {
+        name: "Crown of the Fallen King",
+        slot: Slot::Head,
+        icon: "Interface\\Icons\\INV_Crown_01.blp",
+        mods: &[
+            (Stat::SkillLevels, 1.0),
+            (Stat::MaxHp, 0.15),
+            (Stat::Crit, 0.06),
+            (Stat::MagicFind, 0.30),
+        ],
+    },
+    UniqueDef {
+        name: "Robes of the Archmage",
+        slot: Slot::Chest,
+        icon: "Interface\\Icons\\INV_Chest_Cloth_25.blp",
+        mods: &[
+            (Stat::SpellAmp, 0.30),
+            (Stat::FireAmp, 0.20),
+            (Stat::FrostAmp, 0.20),
+            (Stat::Intelligence, 18.0),
+            (Stat::MaxHp, 0.10),
+        ],
+    },
+    UniqueDef {
+        name: "Gauntlets of Annihilation",
+        slot: Slot::Hands,
+        icon: "Interface\\Icons\\INV_Gauntlets_29.blp",
+        mods: &[
+            (Stat::PhysAmp, 0.35),
+            (Stat::DoubleHit, 0.12),
+            (Stat::LifeLeech, 0.03),
+            (Stat::Projectiles, 1.0),
+        ],
+    },
+    UniqueDef {
+        name: "Boots of the Shadow Flame",
+        slot: Slot::Feet,
+        icon: "Interface\\Icons\\INV_Boots_05.blp",
+        mods: &[
+            (Stat::Speed, 0.18),
+            (Stat::Dodge, 0.15),
+            (Stat::ShadowAmp, 0.30),
+            (Stat::Agility, 12.0),
+        ],
+    },
+    UniqueDef {
+        name: "Band of Accuria",
+        slot: Slot::Ring,
+        icon: "Interface\\Icons\\INV_Jewelry_Ring_15.blp",
+        mods: &[
+            (Stat::Crit, 0.12),
+            (Stat::CritMult, 0.45),
+            (Stat::Agility, 10.0),
+            (Stat::BossDamage, 0.25),
+        ],
+    },
+    UniqueDef {
+        name: "Signet of the Unbroken",
+        slot: Slot::Ring,
+        icon: "Interface\\Icons\\INV_Jewelry_Ring_24.blp",
+        mods: &[
+            (Stat::Fortify, 0.15),
+            (Stat::LifeOnKill, 8.0),
+            (Stat::Regen, 3.0),
+            (Stat::Thorns, 20.0),
+        ],
+    },
+];
+
+/// Local mod: a random unique; its flat power bonuses grow a little with item level.
+pub(super) fn roll_unique(rng: &mut Rng, item_level: u32) -> Item {
+    let u = &UNIQUES[rng.index(UNIQUES.len())];
+    let lv = 1.0 + 0.10 * (item_level.max(1) - 1) as f32;
+    let mods = u
+        .mods
+        .iter()
+        .map(|&(stat, v)| {
+            let scaled = scales_with_level(stat) && !SPECIALS.contains(&stat);
+            (stat, if scaled { v * lv } else { v })
+        })
+        .collect();
+    let visuals = u.slot.visuals(0);
+    Item {
+        name: u.name.to_string(),
+        kind: ItemKind::Gear(u.slot),
+        rarity: Rarity::Legendary,
+        icon: u.icon,
+        display: if visuals.is_empty() {
+            0
+        } else {
+            visuals[rng.index(visuals.len())]
+        },
+        mods,
+        level: 1,
+        item_level: item_level.max(1),
+    }
+}
+
+/// Local mod: the unique share of gear drops, before magic find.
+const UNIQUE_CHANCE: f32 = 0.02;
+const UNIQUE_CHANCE_BOSS: f32 = 0.15;
+
 /// An item lying on the ground, waiting to be walked over.
 #[derive(Component)]
 pub(super) struct GroundItem {
@@ -877,6 +1264,7 @@ pub(super) struct GroundItem {
 /// Local mod: tuned down from 0.10/0.05 so skill slots don't fill in the first minute.
 const GEAR_CHANCE: f32 = 0.08;
 const SKILL_CHANCE: f32 = 0.025;
+const SUPPORT_CHANCE: f32 = 0.02;
 
 /// Kills drop gear and the class's skills.
 pub(super) fn drop_items(
@@ -886,16 +1274,36 @@ pub(super) fn drop_items(
     mut run: ResMut<Run>,
 ) {
     let ilvl = (run.level as i32 + run.monster_level_offset).max(1) as u32;
+    let mf = run.stats().magic_find;
     for d in drops.read() {
-        if d.boss || rng.f32() < GEAR_CHANCE {
-            let slot = Slot::ALL[rng.index(Slot::ALL.len())];
-            let rarity = roll_rarity(&mut rng, d.boss);
-            let base_idx = rng.index(slot.bases().len());
-            let item = roll_gear_for_level(&mut rng, ilvl, slot, base_idx, rarity);
+        if d.boss || rng.f32() < GEAR_CHANCE * (1.0 + mf * 0.5) {
+            let unique = if d.boss { UNIQUE_CHANCE_BOSS } else { UNIQUE_CHANCE } * (1.0 + mf);
+            let item = if rng.f32() < unique {
+                roll_unique(&mut rng, ilvl)
+            } else {
+                let slot = Slot::ALL[rng.index(Slot::ALL.len())];
+                let rarity = roll_rarity_mf(&mut rng, d.boss, mf);
+                let base_idx = rng.index(slot.bases().len());
+                roll_gear_for_level(&mut rng, ilvl, slot, base_idx, rarity)
+            };
+            if item.rarity == Rarity::Legendary {
+                run.banner = Some((format!("A unique drops: {}!", item.name), 4.0));
+            }
             spawn_ground(&mut commands, run.guid(), d.pos - Vec3::X * 0.8, item);
         }
+        // Local mod: support gems drop too (the vendor still sells them).
+        if d.boss || rng.f32() < SUPPORT_CHANCE {
+            let all = super::gems::ALL_SUPPORTS;
+            let gem = all[rng.index(all.len())];
+            spawn_ground(&mut commands, run.guid(), d.pos + Vec3::X * 0.8, Item::support(gem));
+        }
         if d.boss || rng.f32() < SKILL_CHANCE {
-            let pool = run.class.pool;
+            // Local mod: one skill drop in four comes from another class's spellbook.
+            let pool = if rng.f32() < 0.25 {
+                data::CLASSES[rng.index(data::CLASSES.len())].pool
+            } else {
+                run.class.pool
+            };
             if !pool.is_empty() {
                 let key = pool[rng.index(pool.len())];
                 spawn_ground(

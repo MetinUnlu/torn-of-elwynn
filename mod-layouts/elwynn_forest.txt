@@ -7,20 +7,27 @@ clear_radius -8925.0 -122.0 34.0
 
 # Clear overhanging canopy/rocks around Northshire Sanctuary & Road Trailhead
 clear_radius -9548.5 115.0 18.0
-clear_radius -9505.0 -1300.0 24.0
+clear_radius -9616.7 -1808.3 24.0
 
-# 68-Pack Single-Path Combat Highway (~1,420 yd eastward across 31_49 -> 32_49 -> 33_49 -> 34_49)
+# 68-Pack Single-Path Combat Highway (~1,900 yd east along the real road, 31_49 -> 35_50)
 road_packs 68
 
-road_wp -9548.5 115.0
-road_wp -9520.0 40.0
-road_wp -9480.0 -60.0
-road_wp -9450.0 -180.0
-road_wp -9430.0 -310.0
-road_wp -9435.0 -450.0
-road_wp -9455.0 -600.0
-road_wp -9470.0 -750.0
-road_wp -9465.0 -900.0
-road_wp -9480.0 -1040.0
-road_wp -9495.0 -1170.0
-road_wp -9505.0 -1300.0
+# Traced on the stitched minimap: Goldshire -> east along the real dirt road,
+# south of the Tower of Azora and Crystal Lake, to the Redridge border.
+road_wp -9547.9 116.7
+road_wp -9537.5 -16.7
+road_wp -9566.7 -141.7
+road_wp -9587.5 -266.7
+road_wp -9595.8 -391.7
+road_wp -9591.7 -516.7
+road_wp -9604.2 -641.7
+road_wp -9608.3 -766.7
+road_wp -9612.5 -891.7
+road_wp -9627.1 -1016.7
+road_wp -9637.5 -1141.7
+road_wp -9641.7 -1266.7
+road_wp -9647.9 -1391.7
+road_wp -9658.3 -1516.7
+road_wp -9629.2 -1616.7
+road_wp -9620.8 -1716.7
+road_wp -9616.7 -1808.3

@@ -12,11 +12,11 @@ use super::hero::{self, Hero};
 use super::hud::{self, HudFont, SpellIcon, TipFor, UiArt};
 use super::items::{self, GroundItem, Item, ItemKind, Slot, BAG_SLOTS};
 use super::layout::ZoneLayouts;
-use super::units::{self, flat, wow_to_bevy, yaw_toward, PlayerSpec};
+use super::units::{self, flat, wow_to_bevy};
 use super::{AreaMode, Phase, Rng, Run, Selection};
 
 /// Hero walk radius around the Town Sanctuary centerpiece.
-pub(super) const TOWN_LEASH: f32 = 24.0;
+pub(super) const TOWN_LEASH: f32 = 26.0;
 /// Hero lateral walk corridor radius around the linear road polyline.
 pub(super) const ROAD_HALF_WIDTH: f32 = 34.0;
 /// Number of shared stash slots.
@@ -45,6 +45,9 @@ pub(super) enum InteractKind {
     GemVendor,
     Stash,
     ExitPortal,
+    /// Local mod: Smith Argus's forge, and Brother Sammuel who resets the passive tree.
+    Smith,
+    Trainer,
 }
 
 #[derive(Component, Clone, Copy)]
@@ -287,7 +290,7 @@ pub(super) fn recall_to_town(
     run.banner = Some(("Returned to Town Sanctuary".into(), 2.5));
 }
 
-fn ground_at(
+pub(super) fn ground_at(
     collision: &WorldCollision,
     world: &WorldPoint,
     base: Vec3,
@@ -297,7 +300,7 @@ fn ground_at(
     Vec3::new(base.x, y, base.z)
 }
 
-/// Spawn Town Sanctuary props (Campfire, Map Portal, Quartermaster NPC, Stash Chest) once the
+/// Spawn Town Sanctuary camp props, services, and ambient townspeople once the
 /// terrain under Town lands, and spawn the Exit Portal at the Boss Arena once the Boss is slain.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn sync_town_entities(
@@ -328,116 +331,15 @@ pub(super) fn sync_town_entities(
                     .by_map
                     .get(stage)
                     .map_or(map.center, |l| l.effective_town_world(map.center));
-                let town_pt = |dx: f32, dy: f32| wow_to_bevy([tw[0] + dx, tw[1] + dy, ty]);
-
-                let fire_pos = ground_at(&collision, &world, town_pt(2.6, 0.0), ty);
-
-                // Cozy campfire slightly north of the hero spawn so the hero never stands inside flames
-                let fire = units::spawn_prop(&mut commands, run.guid(), 192, 0.85, fire_pos, 0.0);
-                commands.entity(fire).insert(TownEntity);
-
-                // North: Hero-sized glowing Arcane Portal + flanking magic braziers
-                let portal_pos = ground_at(&collision, &world, town_pt(7.5, 0.0), fire_pos.y);
-                let portal =
-                    units::spawn_prop(&mut commands, run.guid(), 1167, 0.16, portal_pos, 0.0);
-                commands.entity(portal).insert((
-                    TownEntity,
-                    NoCollider,
-                    Interactable {
-                        kind: InteractKind::MapPortal,
-                        radius: 4.5,
-                    },
-                ));
-                for (b_dy, b_yaw) in [(-2.6, 0.3), (2.6, -0.3)] {
-                    let bp = ground_at(&collision, &world, town_pt(7.0, b_dy), portal_pos.y);
-                    let br = units::spawn_prop(&mut commands, run.guid(), 194, 0.85, bp, b_yaw);
-                    commands.entity(br).insert(TownEntity);
-                }
-
-                // East (-dy): Quartermaster Marcus (armor/gear merchant) + anvil
-                let merch_pos = ground_at(&collision, &world, town_pt(2.2, -5.2), fire_pos.y);
-                let merch_yaw = yaw_toward(flat(tpos - merch_pos));
-                let m_equip =
-                    super::wardrobe::npc_outfit_pairs(2183, 1883, 2164, 2094, 6255, 679, 0);
-                let merch = units::spawn_player(
+                super::town_scene::spawn_natural_town(
                     &mut commands,
-                    &PlayerSpec {
-                        serial: run.guid(),
-                        display: 49,
-                        scale: 1.0,
-                        level: 60,
-                        faction: units::FACTION_FRIENDLY,
-                        bytes0: 1 | (1 << 8),
-                        player_bytes: 2 | (2 << 8) | (3 << 16) | (1 << 24),
-                        player_bytes2: 0,
-                        sheath: 0,
-                        npc_flags: 128,
-                        unit_flags: 0,
-                        visible_items: &m_equip,
-                        run_entity: false,
-                    },
-                    merch_pos,
-                    merch_yaw,
+                    &mut run,
+                    &world,
+                    &collision,
+                    tpos,
+                    tw,
+                    ty,
                 );
-                commands.entity(merch).insert((
-                    TownEntity,
-                    Interactable {
-                        kind: InteractKind::Merchant,
-                        radius: 4.5,
-                    },
-                ));
-                let anvil_pos = ground_at(&collision, &world, town_pt(3.6, -6.4), merch_pos.y);
-                let anvil = units::spawn_prop(&mut commands, run.guid(), 166, 0.85, anvil_pos, 0.5);
-                commands.entity(anvil).insert(TownEntity);
-
-                // South-West (-dx, +dy): Arcanist Lyra (Support Gem Vendor)
-                let lyra_pos = ground_at(&collision, &world, town_pt(-4.2, 4.4), fire_pos.y);
-                let lyra_yaw = yaw_toward(flat(tpos - lyra_pos));
-                let l_equip = super::wardrobe::npc_outfit_pairs(3216, 1880, 2164, 2198, 0, 1190, 0);
-                let lyra = units::spawn_player(
-                    &mut commands,
-                    &PlayerSpec {
-                        serial: run.guid(),
-                        display: 50,
-                        scale: 1.0,
-                        level: 60,
-                        faction: units::FACTION_FRIENDLY,
-                        bytes0: 1 | (8 << 8) | (1 << 16),
-                        player_bytes: 1 | (2 << 8) | (4 << 16) | (3 << 24),
-                        player_bytes2: 0,
-                        sheath: 0,
-                        npc_flags: 128,
-                        unit_flags: 0,
-                        visible_items: &l_equip,
-                        run_entity: false,
-                    },
-                    lyra_pos,
-                    lyra_yaw,
-                );
-                commands.entity(lyra).insert((
-                    TownEntity,
-                    Interactable {
-                        kind: InteractKind::GemVendor,
-                        radius: 4.5,
-                    },
-                ));
-
-                // West (+dy): Waist-high Stash Chest + crate
-                let stash_pos = ground_at(&collision, &world, town_pt(2.2, 5.2), fire_pos.y);
-                let stash_yaw = yaw_toward(flat(tpos - stash_pos));
-                let stash =
-                    units::spawn_prop(&mut commands, run.guid(), 51, 0.28, stash_pos, stash_yaw);
-                commands.entity(stash).insert((
-                    TownEntity,
-                    Interactable {
-                        kind: InteractKind::Stash,
-                        radius: 4.5,
-                    },
-                ));
-                let crate_pos = ground_at(&collision, &world, town_pt(3.6, 6.4), stash_pos.y);
-                let cr = units::spawn_prop(&mut commands, run.guid(), 31, 1.05, crate_pos, -0.4);
-                commands.entity(cr).insert(TownEntity);
-
                 *spawned_stage = Some(stage);
             }
         }
@@ -516,7 +418,32 @@ pub(super) fn activate_interactable(
         InteractKind::Stash => {
             next.set(Phase::Stash);
         }
+        InteractKind::Smith => next.set(Phase::Forge),
+        InteractKind::Trainer => respec(run),
     }
+}
+
+/// Local mod: Brother Sammuel's price to forget every passive.
+pub(super) fn respec_cost(run: &Run) -> u32 {
+    20 * run.level.max(1)
+}
+
+/// Local mod: refund every taken passive node for gold.
+fn respec(run: &mut Run) {
+    let taken: u32 = run.tree.iter().map(|w| w.count_ones()).sum::<u32>()
+        - u32::from(run.tree[0] & 1 != 0);
+    let cost = respec_cost(run);
+    run.banner = Some(if taken == 0 {
+        ("Brother Sammuel: \"You have nothing to unlearn, child.\"".into(), 3.0)
+    } else if run.gold < cost {
+        (format!("Brother Sammuel: \"Return with {cost} gold.\""), 3.0)
+    } else {
+        run.gold -= cost;
+        run.tree = [0; 4];
+        run.points += taken;
+        run.version += 1;
+        (format!("Your mind is clear: {taken} passive points refunded (P to spend)."), 4.0)
+    });
 }
 
 /// Detect nearby interactables, handle `[E]` interact and `[T]` recall-to-town.
@@ -579,6 +506,11 @@ pub(super) fn update_interactables(
             InteractKind::Merchant => "[E] Talk to Quartermaster (Shop)".into(),
             InteractKind::GemVendor => "[E] Arcanist Lyra (Support Gems)".into(),
             InteractKind::Stash => "[E] Open Stash Chest".into(),
+            InteractKind::Smith => "[E] Smith Argus (Forge: reroll, upgrade, imbue)".into(),
+            InteractKind::Trainer => format!(
+                "[E] Brother Sammuel: reset passive tree ({}g)",
+                respec_cost(&run)
+            ),
         };
         InteractTarget {
             kind: ia.kind,
@@ -709,7 +641,7 @@ pub(super) fn shop_keys(
 ) {
     if matches!(
         phase.get(),
-        Phase::Merchant | Phase::GemVendor | Phase::Stash
+        Phase::Merchant | Phase::GemVendor | Phase::Stash | Phase::Forge
     ) && (keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::KeyE))
     {
         next.set(Phase::Playing);
@@ -1344,7 +1276,7 @@ pub(super) fn build_stash(
     });
 }
 
-fn spawn_item_icon(parent: &mut ChildSpawnerCommands, it: &Item, size: f32) {
+pub(super) fn spawn_item_icon(parent: &mut ChildSpawnerCommands, it: &Item, size: f32) {
     let fill = Node {
         width: Val::Px(size),
         height: Val::Px(size),

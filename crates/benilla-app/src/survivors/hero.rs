@@ -676,7 +676,16 @@ pub(super) fn hurt_hero(run: &mut Run, raw: f32) -> f32 {
     if run.god_mode || run.immune_t > 0.0 || run.dead_t.is_some() {
         return 0.0;
     }
-    let mut dmg = (raw - run.stats().armor).max(1.0);
+    let st = run.stats();
+    // Local mod: dodge banks a share of every hit; each whole point banked dodges one hit.
+    if st.dodge > 0.0 {
+        run.dodge_acc += st.dodge.min(0.6);
+        if run.dodge_acc >= 1.0 {
+            run.dodge_acc -= 1.0;
+            return 0.0;
+        }
+    }
+    let mut dmg = (raw - st.armor).max(1.0) * (1.0 - st.fortify.clamp(0.0, 0.6));
     if run.shield_t > 0.0 && run.shield > 0.0 {
         let absorbed = dmg.min(run.shield);
         run.shield -= absorbed;

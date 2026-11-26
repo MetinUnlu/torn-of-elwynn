@@ -754,7 +754,8 @@ mod tests {
             let item = items::roll_gear_specific(&mut rng, 0.0, Slot::Weapon, 0, rarity);
             assert_eq!(item.rarity, rarity);
             assert!(!item.mods.is_empty());
-            assert!(item.mods.len() <= 1 + idx);
+            // Implicit + one roll per rarity step, plus up to two specials (Rare and up).
+            assert!(item.mods.len() <= 1 + idx + 2);
         }
     }
 }

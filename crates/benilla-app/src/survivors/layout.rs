@@ -19,6 +19,9 @@ use super::{Run, Selection};
 /// Embedded default layout for Elwynn Forest (used when `mod-layouts/elwynn_forest.txt` is not
 /// beside the working directory).
 const ELWYNN_DEFAULT: &str = include_str!("../../../../mod-layouts/elwynn_forest.txt");
+// Local mod: the other traced zones ship inside the exe too; a file on disk still overrides.
+const WESTFALL_DEFAULT: &str = include_str!("../../../../mod-layouts/westfall.txt");
+const DUSKWOOD_DEFAULT: &str = include_str!("../../../../mod-layouts/duskwood.txt");
 
 /// One custom prop entry parsed from a zone layout file.
 #[derive(Clone, Debug, PartialEq)]
@@ -174,10 +177,12 @@ fn read_layout_text(map: &MapDef) -> Option<String> {
             return Some(text);
         }
     }
-    if slug == "elwynn_forest" {
-        return Some(ELWYNN_DEFAULT.to_string());
+    match slug.as_str() {
+        "elwynn_forest" => Some(ELWYNN_DEFAULT.to_string()),
+        "westfall" => Some(WESTFALL_DEFAULT.to_string()),
+        "duskwood" => Some(DUSKWOOD_DEFAULT.to_string()),
+        _ => None,
     }
-    None
 }
 
 /// Parse one zone layout file relative to `map`'s WoW `center` and `map` id.

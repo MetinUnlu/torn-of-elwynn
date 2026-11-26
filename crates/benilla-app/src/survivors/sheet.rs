@@ -644,6 +644,28 @@ pub(super) fn build_sheet(
                             format!("Frost / Shd: {}% / {}%", (stats.frost_amp * 100.0) as i32, (stats.shadow_amp * 100.0) as i32),
                         ),
                     ];
+                    // Local mod: the build-defining specials, two per row, only those you have.
+                    let pct = |v: f32| (v * 100.0).round() as i32;
+                    let specials: Vec<String> = [
+                        (stats.life_leech, format!("Leech: {}%", pct(stats.life_leech))),
+                        (stats.life_on_kill, format!("Life/Kill: +{:.0}", stats.life_on_kill)),
+                        (stats.thorns, format!("Thorns: {:.0}", stats.thorns)),
+                        (stats.dodge, format!("Dodge: {}%", pct(stats.dodge.min(0.6)))),
+                        (stats.fortify, format!("Fortify: -{}%", pct(stats.fortify.min(0.6)))),
+                        (stats.magic_find, format!("Magic Find: {}%", pct(stats.magic_find))),
+                        (stats.gold_find, format!("Gold Find: {}%", pct(stats.gold_find))),
+                        (stats.skill_levels, format!("All Skills: +{:.0}", stats.skill_levels)),
+                        (stats.projectiles, format!("Projectiles: +{:.0}", stats.projectiles)),
+                        (stats.boss_damage, format!("Boss Dmg: +{}%", pct(stats.boss_damage))),
+                    ]
+                    .into_iter()
+                    .filter(|(v, _)| *v > 0.0)
+                    .map(|(_, t)| t)
+                    .collect();
+                    let mut rows: Vec<(String, String)> = rows.into_iter().collect();
+                    for pair in specials.chunks(2) {
+                        rows.push((pair[0].clone(), pair.get(1).cloned().unwrap_or_default()));
+                    }
                     for (a, b) in rows {
                         panel
                             .spawn(Node {

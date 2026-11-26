@@ -258,7 +258,15 @@ pub(super) fn cast_abilities(
         if run.abilities[i].cd > 0.0 {
             continue;
         }
-        let o = &run.abilities[i];
+        // Local mod: "+N to all Skill levels" from gear raises every skill's working rank.
+        let o = &super::Owned {
+            def: run.abilities[i].def,
+            level: run.abilities[i]
+                .level
+                .saturating_add(stats.skill_levels.max(0.0) as u8)
+                .min(super::data::MAX_ABILITY_LEVEL + 4),
+            cd: run.abilities[i].cd,
+        };
         let def = o.def;
         let profile = super::gems::ability_profile(def);
         let skill_slot = run
@@ -289,7 +297,7 @@ pub(super) fn cast_abilities(
         let base_cd = def.cooldown * 0.93f32.powi(i32::from(o.level) - 1);
         let cooldown = (base_cd * (1.0 - haste_eff).max(0.25)).max(0.18);
         let extra_proj = if profile.tags.has(super::gems::SkillTags::PROJECTILE) {
-            sup.extra_projectiles
+            sup.extra_projectiles + stats.projectiles.max(0.0) as u32
         } else {
             0
         };
@@ -300,13 +308,19 @@ pub(super) fn cast_abilities(
         };
         let p = Params {
             dmg: (def.damage * o.damage_mult() + flat_bonus) * mult,
-            dot: (def.dot * o.damage_mult() + if sup.burn { def.damage * 0.25 } else { 0.0 }) * mult,
+            dot: (def.dot * o.damage_mult() + if sup.burn { def.damage * 0.25 } else { 0.0 })
+                * mult
+                * sup.dot_mult,
             count: (o.count() + extra_proj + extra_chain) as usize,
             radius: o.radius(&stats) * sup.area_mult,
             duration: o.duration(),
             cooldown,
         };
-        let crit_chance = (stats.crit + sup.crit_bonus).clamp(0.0, 0.95);
+        let crit_chance = if sup.no_crit {
+            0.0
+        } else {
+            (stats.crit + sup.crit_bonus).clamp(0.0, 0.95)
+        };
         let crit_mult = stats.crit_mult + sup.crit_mult_bonus;
         let double_strike = rng.f32() < (stats.double_hit + sup.double_hit_bonus).clamp(0.0, 0.85);
         let speed = speed_of(def.spell);
@@ -804,8 +818,15 @@ pub(super) fn apply_hits(
         all.push(Hit { splash: 0.0, ..h });
     }
 
+    // Local mod: the specials that act on hits and kills.
+    let sp = run.stats();
+    let (life_on_kill, leech, boss_damage, max_hp) =
+        (sp.life_on_kill, sp.life_leech, sp.boss_damage, sp.max_hp);
     let mut kill =
         |commands: &mut Commands, run: &mut Run, e: Entity, pos: Vec3, en: &mut Enemy| {
+            if life_on_kill > 0.0 && run.dead_t.is_none() {
+                run.hp = (run.hp + life_on_kill).min(max_hp);
+            }
             en.dead = true;
             en.hp = 0.0;
             en.dots.clear();
@@ -838,6 +859,9 @@ pub(super) fn apply_hits(
             continue;
         }
         let mut dmg = h.damage;
+        if en.boss && boss_damage > 0.0 {
+            dmg *= 1.0 + boss_damage;
+        }
         if let Effect::Execute(threshold) = h.effect {
             if !en.boss && en.hp / en.max_hp <= threshold {
                 dmg = dmg.max(en.hp);
@@ -854,6 +878,10 @@ pub(super) fn apply_hits(
             if h.leech_frac > 0.0 {
                 let max = run.stats().max_hp;
                 run.hp = (run.hp + (max * h.leech_frac).min(dmg * 0.25)).min(max);
+            }
+            // Local mod: gear leech, capped at 4% of max life per hit.
+            if leech > 0.0 && run.dead_t.is_none() {
+                run.hp = (run.hp + (dmg * leech).min(max_hp * 0.04)).min(max_hp);
             }
         }
         if h.dot > 0.0 && h.dot_dur > 0.0 {

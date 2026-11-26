@@ -918,6 +918,17 @@ pub(crate) enum Stat {
     HolyAmp,
     NatureAmp,
     PhysAmp,
+    // Local mod: build-defining specials (leech, avoidance, loot, +skills, projectiles).
+    LifeLeech,
+    LifeOnKill,
+    Thorns,
+    Dodge,
+    Fortify,
+    MagicFind,
+    GoldFind,
+    SkillLevels,
+    Projectiles,
+    BossDamage,
 }
 
 pub(crate) struct PassiveDef {

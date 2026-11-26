@@ -14,6 +14,7 @@ mod fill;
 mod gems;
 mod grade;
 mod hero;
+mod forge;
 mod hud;
 mod items;
 mod layout;
@@ -22,6 +23,7 @@ mod minimap;
 mod mobility;
 mod sheet;
 mod town;
+mod town_scene;
 mod tree;
 mod units;
 mod wardrobe;
@@ -171,6 +173,16 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(OnEnter(Phase::Merchant), pause)
             .add_systems(OnEnter(Phase::GemVendor), pause)
             .add_systems(OnEnter(Phase::Stash), pause)
+            .add_systems(OnEnter(Phase::Forge), pause)
+            .init_resource::<forge::ForgeState>()
+            .add_systems(Startup, forge::setup_forge)
+            .add_systems(
+                Update,
+                (forge::forge_clicks, forge::build_forge)
+                    .chain()
+                    .after(town::shop_keys)
+                    .before(hud::fill_icons),
+            )
             .add_systems(
                 Startup,
                 (
@@ -260,6 +272,8 @@ pub(super) enum Phase {
     GemVendor,
     /// Local mod: Stash Chest (`E`), the run paused.
     Stash,
+    /// Local mod: Smith Argus's forge (`E`), the run paused.
+    Forge,
 }
 
 /// Local mod: whether the hero is in the safe Town Sanctuary or pushing a linear Road Tier.
@@ -360,6 +374,17 @@ pub(super) struct Stats {
     pub holy_amp: f32,
     pub nature_amp: f32,
     pub phys_amp: f32,
+    // Local mod: specials. Leech/dodge/fortify/finds are shares, the rest flat.
+    pub life_leech: f32,
+    pub life_on_kill: f32,
+    pub thorns: f32,
+    pub dodge: f32,
+    pub fortify: f32,
+    pub magic_find: f32,
+    pub gold_find: f32,
+    pub skill_levels: f32,
+    pub projectiles: f32,
+    pub boss_damage: f32,
 }
 
 impl Stats {
@@ -426,6 +451,8 @@ pub(super) struct Run {
     pub banner: Option<(String, f32)>,
     /// Local mod: god mode (Dev/Admin panel).
     pub god_mode: bool,
+    /// Local mod: evasion meter; every whole point banked dodges one hit (no luck streaks).
+    pub dodge_acc: f32,
     /// Local mod: monster level offset (Dev/Admin panel).
     pub monster_level_offset: i32,
     /// Local mod: active area (Town Sanctuary or Road tier).
@@ -475,6 +502,7 @@ impl Default for Run {
             version: 0,
             banner: None,
             god_mode: false,
+            dodge_acc: 0.0,
             monster_level_offset: 0,
             area: AreaMode::Town,
             tier: 1,
@@ -517,6 +545,16 @@ impl Run {
             holy_amp: 1.0,
             nature_amp: 1.0,
             phys_amp: 1.0,
+            life_leech: 0.0,
+            life_on_kill: 0.0,
+            thorns: 0.0,
+            dodge: 0.0,
+            fortify: 0.0,
+            magic_find: 0.0,
+            gold_find: 0.0,
+            skill_levels: 0.0,
+            projectiles: 0.0,
+            boss_damage: 0.0,
         };
         // Tanky classes start tougher, cloth starts quicker.
         match self.class.id {

@@ -1,0 +1,23 @@
+# Duskwood: Darkshire -> west along the main road -> Raven Hill
+# Traced on the stitched minimap (minimap_stitch example), WoW world coordinates.
+town_center -10545.8 -1237.5 36.5
+clear_radius -10545.8 -1237.5 30.0
+
+road_packs 64
+road_wp -10622.9 -1185.4
+road_wp -10727.1 -1170.8
+road_wp -10789.6 -1112.5
+road_wp -10804.2 -1018.7
+road_wp -10812.5 -925.0
+road_wp -10852.1 -810.4
+road_wp -10931.2 -706.2
+road_wp -10956.2 -602.1
+road_wp -10918.7 -497.9
+road_wp -10904.2 -383.3
+road_wp -10858.3 -268.7
+road_wp -10804.2 -133.3
+road_wp -10768.7 -8.3
+road_wp -10758.3 116.7
+road_wp -10768.7 220.8
+road_wp -10758.3 293.7
+clear_radius -10758.3 293.7 24.0

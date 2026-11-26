@@ -1,0 +1,385 @@
+//! Local mod: Smith Argus's forge (E beside him in town). Pick a piece of gear from the bag, then
+//! reforge its bonuses, raise its rarity, or imbue a build-defining special, all for gold.
+
+use bevy::prelude::*;
+
+use super::hud::{self, HudFont, TipFor};
+use super::items::{self, Craft, ItemKind};
+use super::{Phase, Rng, Run};
+
+const EDGE: Color = Color::srgb(0.55, 0.45, 0.25);
+const EMPTY_EDGE: Color = Color::srgb(0.32, 0.26, 0.18);
+const PANEL: Color = Color::srgba(0.07, 0.045, 0.03, 0.97);
+const BTN_BG: Color = Color::srgba(0.16, 0.09, 0.05, 0.95);
+const WELL: Color = Color::srgba(0.0, 0.0, 0.0, 0.55);
+const GREEN: Color = Color::srgb(0.12, 1.0, 0.0);
+const RED: Color = Color::srgb(0.95, 0.35, 0.35);
+const FORGE_ORANGE: Color = Color::srgb(1.0, 0.62, 0.25);
+
+#[derive(Component)]
+pub(super) struct ForgeRoot;
+#[derive(Component)]
+pub(super) struct ForgeBody;
+
+/// Which bag slot is on the anvil.
+#[derive(Resource, Default)]
+pub(super) struct ForgeState {
+    pub selected: Option<usize>,
+}
+
+#[derive(Component, Clone, Copy)]
+pub(super) enum ForgeAction {
+    Select(usize),
+    Do(Craft),
+    Close,
+}
+
+pub(super) fn setup_forge(mut commands: Commands) {
+    commands
+        .spawn((
+            ForgeRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                display: Display::None,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.62)),
+            GlobalZIndex(429),
+            Visibility::Hidden,
+        ))
+        .with_children(|r| {
+            r.spawn((
+                ForgeBody,
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ));
+        });
+}
+
+pub(super) fn forge_clicks(
+    phase: Res<State<Phase>>,
+    mut next: ResMut<NextState<Phase>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    mut run: ResMut<Run>,
+    mut rng: ResMut<Rng>,
+    mut state: ResMut<ForgeState>,
+    actions: Query<(&Interaction, &ForgeAction)>,
+) {
+    if *phase.get() != Phase::Forge || !mouse.just_pressed(MouseButton::Left) {
+        return;
+    }
+    let Some((_, &action)) = actions.iter().find(|(i, _)| **i != Interaction::None) else {
+        return;
+    };
+    match action {
+        ForgeAction::Select(i) => {
+            state.selected = Some(i);
+            run.version += 1;
+        }
+        ForgeAction::Close => next.set(Phase::Playing),
+        ForgeAction::Do(what) => {
+            let Some(i) = state.selected else {
+                run.banner = Some(("Pick a piece of gear from your bag first.".into(), 3.0));
+                run.version += 1;
+                return;
+            };
+            let gold = run.gold;
+            let msg = match run.inv.bag.get(i).and_then(Option::as_ref).map(|it| what.cost(it)) {
+                None => "That slot is empty.".to_string(),
+                Some(Err(why)) => why.to_string(),
+                Some(Ok(cost)) if cost > gold => format!("{} costs {cost} gold.", what.label()),
+                Some(Ok(cost)) => {
+                    run.gold -= cost;
+                    let r = &mut *run;
+                    let it = r.inv.bag[i].as_mut().expect("checked above");
+                    items::craft(&mut rng, it, what);
+                    format!("{} done: {}", what.label(), it.name)
+                }
+            };
+            run.banner = Some((msg, 3.0));
+            run.version += 1;
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn build_forge(
+    mut commands: Commands,
+    phase: Res<State<Phase>>,
+    run: Res<Run>,
+    state: Res<ForgeState>,
+    font: Option<Res<HudFont>>,
+    mut root: Query<(&mut Visibility, &mut Node), With<ForgeRoot>>,
+    body: Query<Entity, With<ForgeBody>>,
+    mut built: Local<Option<(u32, u32, Option<usize>)>>,
+) {
+    let on = *phase.get() == Phase::Forge;
+    if let Ok((mut v, mut node)) = root.single_mut() {
+        let (want_v, want_d) = if on {
+            (Visibility::Inherited, Display::Flex)
+        } else {
+            (Visibility::Hidden, Display::None)
+        };
+        if *v != want_v {
+            *v = want_v;
+        }
+        if node.display != want_d {
+            node.display = want_d;
+        }
+    }
+    if !on {
+        *built = None;
+        return;
+    }
+    let stamp = (run.version, run.gold, state.selected);
+    if *built == Some(stamp) {
+        return;
+    }
+    let (Some(font), Ok(body)) = (font, body.single()) else {
+        return;
+    };
+    *built = Some(stamp);
+    let f = &font.0;
+    let selected = state
+        .selected
+        .and_then(|i| run.inv.bag.get(i).and_then(Option::as_ref).map(|it| (i, it)))
+        .filter(|(_, it)| matches!(it.kind, ItemKind::Gear(_)));
+
+    commands.entity(body).despawn_related::<Children>();
+    commands.entity(body).with_children(|b| {
+        b.spawn((
+            Node {
+                width: Val::Px(760.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(10.0),
+                padding: UiRect::all(Val::Px(18.0)),
+                border: UiRect::all(Val::Px(2.0)),
+                border_radius: BorderRadius::all(Val::Px(6.0)),
+                ..default()
+            },
+            BackgroundColor(PANEL),
+            BorderColor::all(FORGE_ORANGE),
+        ))
+        .with_children(|panel| {
+            panel
+                .spawn(Node {
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    ..default()
+                })
+                .with_children(|hdr| {
+                    hdr.spawn(hud::text_bundle(f, "Smith Argus  —  The Forge", 20.0, FORGE_ORANGE));
+                    hdr.spawn(hud::text_bundle(f, format!("Gold: {}g", run.gold), 16.0, hud::GOLD_TONE));
+                });
+            panel.spawn(hud::text_bundle(
+                f,
+                "Pick gear from your bag, then pay to reshape it. Uniques are beyond the forge.",
+                12.0,
+                hud::DIM_GREY,
+            ));
+
+            panel
+                .spawn(Node {
+                    column_gap: Val::Px(18.0),
+                    ..default()
+                })
+                .with_children(|row| {
+                    // The bag's gear.
+                    row.spawn(Node {
+                        width: Val::Px(6.0 * 46.0 + 5.0 * 5.0),
+                        flex_wrap: FlexWrap::Wrap,
+                        column_gap: Val::Px(5.0),
+                        row_gap: Val::Px(5.0),
+                        align_content: AlignContent::FlexStart,
+                        ..default()
+                    })
+                    .with_children(|grid| {
+                        for i in 0..items::BAG_SLOTS {
+                            let item = run.inv.bag.get(i).and_then(Option::as_ref);
+                            let gear = item.filter(|it| matches!(it.kind, ItemKind::Gear(_)));
+                            let picked = selected.is_some_and(|(s, _)| s == i);
+                            let edge = match gear {
+                                _ if picked => hud::GOLD_TONE,
+                                Some(it) => it.rarity.color(),
+                                None => EMPTY_EDGE,
+                            };
+                            let mut slot = grid.spawn((
+                                Node {
+                                    width: Val::Px(46.0),
+                                    height: Val::Px(46.0),
+                                    border: UiRect::all(Val::Px(if picked { 3.0 } else { 2.0 })),
+                                    padding: UiRect::all(Val::Px(1.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(WELL),
+                                BorderColor::all(edge),
+                            ));
+                            if let Some(it) = gear {
+                                slot.insert((Button, ForgeAction::Select(i), TipFor::Bag(i)));
+                                slot.with_children(|s| super::town::spawn_item_icon(s, it, 40.0));
+                            }
+                        }
+                    });
+
+                    // The anvil: the picked item and what can be done to it.
+                    row.spawn(Node {
+                        width: Val::Px(400.0),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(6.0),
+                        ..default()
+                    })
+                    .with_children(|col| {
+                        let Some((_, it)) = selected else {
+                            col.spawn(hud::text_bundle(
+                                f,
+                                "Select a piece of gear on the left.",
+                                14.0,
+                                hud::DIM_GREY,
+                            ));
+                            return;
+                        };
+                        col.spawn(hud::text_bundle(f, it.name.clone(), 16.0, it.rarity.color()));
+                        col.spawn(hud::text_bundle(
+                            f,
+                            format!("Item level {}", it.item_level),
+                            11.0,
+                            hud::DIM_GREY,
+                        ));
+                        for &(stat, v) in &it.mods {
+                            col.spawn(hud::text_bundle(f, items::mod_text(stat, v), 12.5, GREEN));
+                        }
+                        for what in [Craft::Reforge, Craft::Upgrade, Craft::Imbue] {
+                            let (cost_text, ok) = match what.cost(it) {
+                                Ok(c) => (format!("{c}g"), run.gold >= c),
+                                Err(why) => (why.to_string(), false),
+                            };
+                            col.spawn((
+                                Button,
+                                ForgeAction::Do(what),
+                                Node {
+                                    margin: UiRect::top(Val::Px(4.0)),
+                                    padding: UiRect::all(Val::Px(7.0)),
+                                    flex_direction: FlexDirection::Column,
+                                    row_gap: Val::Px(2.0),
+                                    border: UiRect::all(Val::Px(1.5)),
+                                    border_radius: BorderRadius::all(Val::Px(4.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(BTN_BG),
+                                BorderColor::all(if ok { FORGE_ORANGE } else { EMPTY_EDGE }),
+                            ))
+                            .with_children(|btn| {
+                                btn.spawn(Node {
+                                    justify_content: JustifyContent::SpaceBetween,
+                                    column_gap: Val::Px(12.0),
+                                    ..default()
+                                })
+                                .with_children(|l| {
+                                    l.spawn(hud::text_bundle(
+                                        f,
+                                        what.label(),
+                                        13.5,
+                                        if ok { Color::WHITE } else { hud::DIM_GREY },
+                                    ));
+                                    l.spawn(hud::text_bundle(
+                                        f,
+                                        cost_text,
+                                        12.0,
+                                        if ok { hud::GOLD_TONE } else { RED },
+                                    ));
+                                });
+                                btn.spawn(hud::text_bundle(f, what.blurb(), 10.5, hud::DIM_GREY));
+                            });
+                        }
+                    });
+                });
+
+            panel
+                .spawn(Node {
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    margin: UiRect::top(Val::Px(4.0)),
+                    ..default()
+                })
+                .with_children(|ftr| {
+                    ftr.spawn(hud::text_bundle(
+                        f,
+                        run.banner
+                            .as_ref()
+                            .map(|(m, _)| m.as_str())
+                            .unwrap_or("Hover an item for its full tooltip."),
+                        12.0,
+                        hud::GOLD_TONE,
+                    ));
+                    ftr.spawn((
+                        Button,
+                        ForgeAction::Close,
+                        Node {
+                            padding: UiRect::axes(Val::Px(14.0), Val::Px(5.0)),
+                            border: UiRect::all(Val::Px(1.0)),
+                            border_radius: BorderRadius::all(Val::Px(3.0)),
+                            ..default()
+                        },
+                        BackgroundColor(BTN_BG),
+                        BorderColor::all(EDGE),
+                    ))
+                    .with_child(hud::text_bundle(f, "Close (E)", 12.0, Color::WHITE));
+                });
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::cards::Rarity;
+    use super::super::data::Stat;
+    use super::super::items::{craft, roll_gear_for_level, Slot};
+    use super::*;
+
+    #[test]
+    fn forge_upgrades_reforges_and_imbues() {
+        let mut rng = Rng::default();
+        let mut it = roll_gear_for_level(&mut rng, 5, Slot::Feet, 0, Rarity::Common);
+        assert!(Craft::Imbue.cost(&it).is_err(), "common gear takes no special");
+        assert!(Craft::Upgrade.cost(&it).is_ok());
+        craft(&mut rng, &mut it, Craft::Upgrade);
+        assert_eq!(it.rarity, Rarity::Uncommon);
+        assert!(it.mods.len() >= 2, "an uncommon rolls its implicit plus one");
+        craft(&mut rng, &mut it, Craft::Imbue);
+        let specials = it
+            .mods
+            .iter()
+            .filter(|(s, _)| {
+                matches!(
+                    s,
+                    Stat::LifeLeech
+                        | Stat::LifeOnKill
+                        | Stat::Thorns
+                        | Stat::Dodge
+                        | Stat::Fortify
+                        | Stat::MagicFind
+                        | Stat::GoldFind
+                        | Stat::SkillLevels
+                        | Stat::Projectiles
+                        | Stat::BossDamage
+                )
+            })
+            .count();
+        assert_eq!(specials, 1);
+        let before = it.rarity;
+        craft(&mut rng, &mut it, Craft::Reforge);
+        assert_eq!(it.rarity, before, "reforge keeps the rarity");
+        let mut epic = roll_gear_for_level(&mut rng, 5, Slot::Ring, 0, Rarity::Epic);
+        assert!(Craft::Upgrade.cost(&epic).is_err(), "epic is the forge's ceiling");
+        craft(&mut rng, &mut epic, Craft::Reforge);
+        assert_eq!(epic.rarity, Rarity::Epic);
+    }
+}

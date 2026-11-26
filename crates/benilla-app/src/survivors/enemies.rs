@@ -247,6 +247,13 @@ fn clear_ground_spot(
     radius: f32,
 ) -> Option<Vec3> {
     let terrain_y = world.terrain_height_under(p)?;
+    // Local mod: never in a lake or river (water over the ground by more than ankle depth).
+    let wow = benilla_assets::coords::bevy_to_wow(Vec3::new(p.x, terrain_y, p.z));
+    if let Some(surface) = world.water_surface_at(benilla_world::world_point::Subject::Player, wow) {
+        if surface > terrain_y + 0.3 {
+            return None;
+        }
+    }
     // Reject spots directly under a roof or on top of a tall boulder/wagon.
     let sky = Vec3::new(p.x, terrain_y + 10.0, p.z);
     if let Some(hit) = collision.ray_body(sky, Dir3::NEG_Y, 12.0) {
@@ -512,11 +519,21 @@ pub(super) fn spawn_enemies(
             continue;
         }
         materialized += 1;
-        let center_p = clear_ground_spot(&collision, &world, pack.pos, 1.2).unwrap_or(Vec3::new(
-            pack.pos.x,
-            hero::surface_height_near(&collision, &world, pack.pos, hpos.y),
-            pack.pos.z,
-        ));
+        // Local mod: the planned spot, else the nearest dry, open ground within ~14 yd of it.
+        let planned = pack.pos;
+        let center_p = std::iter::once(planned)
+            .chain((1..=3).flat_map(|ring| {
+                (0..8).map(move |k| {
+                    let a = k as f32 * std::f32::consts::FRAC_PI_4 + ring as f32 * 0.4;
+                    planned + Vec3::new(a.cos(), 0.0, a.sin()) * (ring as f32 * 4.5)
+                })
+            }))
+            .find_map(|c| clear_ground_spot(&collision, &world, c, 1.2))
+            .unwrap_or(Vec3::new(
+                pack.pos.x,
+                hero::surface_height_near(&collision, &world, pack.pos, hpos.y),
+                pack.pos.z,
+            ));
         let id = sp.next_camp;
         sp.next_camp += 1;
         for m in 0..pack.count {
@@ -784,6 +801,11 @@ pub(super) fn move_enemies(
             if run.thorns_t > 0.0 {
                 hits.write(Hit::direct(ent, run.thorns * run.stats().might, false));
             }
+            // Local mod: gear thorns answer every blow, dodged or not.
+            let thorns = run.stats().thorns;
+            if thorns > 0.0 {
+                hits.write(Hit::direct(ent, thorns, false));
+            }
         }
     }
 }
@@ -845,6 +867,8 @@ pub(super) fn drop_loot(
             } else {
                 (d.xp as f32 * rng.range(1.0, 3.0)).ceil() as u32
             };
+            // Local mod: gold find.
+            let gold = (gold as f32 * (1.0 + run.stats().gold_find.max(0.0))).round() as u32;
             spawn_gem(
                 &mut commands,
                 run.guid(),

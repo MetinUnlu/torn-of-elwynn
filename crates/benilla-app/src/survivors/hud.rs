@@ -1241,7 +1241,8 @@ pub(super) fn keys(
         | Phase::Admin
         | Phase::Merchant
         | Phase::GemVendor
-        | Phase::Stash => {}
+        | Phase::Stash
+        | Phase::Forge => {}
         Phase::GameOver => {
             if keys.just_pressed(KeyCode::Enter) {
                 next.set(Phase::Menu);
@@ -2206,6 +2207,16 @@ fn stat_label(stat: Stat) -> &'static str {
         Stat::HolyAmp => "Holy damage",
         Stat::NatureAmp => "Nature damage",
         Stat::PhysAmp => "Physical damage",
+        Stat::LifeLeech => "Life leech",
+        Stat::LifeOnKill => "Life on kill",
+        Stat::Thorns => "Thorns",
+        Stat::Dodge => "Dodge chance",
+        Stat::Fortify => "Damage taken",
+        Stat::MagicFind => "Magic find",
+        Stat::GoldFind => "Gold find",
+        Stat::SkillLevels => "Skill levels",
+        Stat::Projectiles => "Projectiles",
+        Stat::BossDamage => "Boss damage",
     }
 }
 
@@ -2238,6 +2249,7 @@ fn passive_text(stat: Stat, v: f32) -> String {
         Stat::HolyAmp => format!("Increases Holy damage by {}.", pct(v)),
         Stat::NatureAmp => format!("Increases Nature damage by {}.", pct(v)),
         Stat::PhysAmp => format!("Increases Physical damage by {}.", pct(v)),
+        other => format!("{}.", super::items::mod_text(other, v)),
     }
 }
 
@@ -2268,6 +2280,16 @@ pub(super) fn stat_total(stat: Stat, s: &Stats) -> String {
         Stat::HolyAmp => format!("Holy damage: {}", pct(s.holy_amp)),
         Stat::NatureAmp => format!("Nature damage: {}", pct(s.nature_amp)),
         Stat::PhysAmp => format!("Physical damage: {}", pct(s.phys_amp)),
+        Stat::LifeLeech => format!("Life leech: {}", pct(s.life_leech)),
+        Stat::LifeOnKill => format!("Life on kill: {}", num(s.life_on_kill)),
+        Stat::Thorns => format!("Thorns: {}", num(s.thorns)),
+        Stat::Dodge => format!("Dodge chance: {}", pct(s.dodge.min(0.6))),
+        Stat::Fortify => format!("Damage taken: -{}", pct(s.fortify.clamp(0.0, 0.6))),
+        Stat::MagicFind => format!("Magic find: {}", pct(s.magic_find)),
+        Stat::GoldFind => format!("Gold find: {}", pct(s.gold_find)),
+        Stat::SkillLevels => format!("Skill levels: +{}", num(s.skill_levels)),
+        Stat::Projectiles => format!("Extra projectiles: +{}", num(s.projectiles)),
+        Stat::BossDamage => format!("Boss damage: {}", pct(s.boss_damage)),
     }
 }
 

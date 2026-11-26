@@ -165,6 +165,15 @@ pub(super) enum SupportKind {
     LifeLeech,
     Ignite,
     Frostbite,
+    // Local mod: trade-off gems for stranger builds.
+    GreaterMultipleProjectiles,
+    ConcentratedEffect,
+    SpellEcho,
+    Brutality,
+    ElementalFocus,
+    Fork,
+    Inspiration,
+    SwiftAffliction,
 }
 
 pub(super) static ALL_SUPPORTS: &[SupportKind] = &[
@@ -178,6 +187,14 @@ pub(super) static ALL_SUPPORTS: &[SupportKind] = &[
     SupportKind::LifeLeech,
     SupportKind::Ignite,
     SupportKind::Frostbite,
+    SupportKind::GreaterMultipleProjectiles,
+    SupportKind::ConcentratedEffect,
+    SupportKind::SpellEcho,
+    SupportKind::Brutality,
+    SupportKind::ElementalFocus,
+    SupportKind::Fork,
+    SupportKind::Inspiration,
+    SupportKind::SwiftAffliction,
 ];
 
 impl SupportKind {
@@ -193,6 +210,14 @@ impl SupportKind {
             Self::LifeLeech => "Life Leech Support",
             Self::Ignite => "Ignite Support",
             Self::Frostbite => "Frostbite Support",
+            Self::GreaterMultipleProjectiles => "Greater Multiple Projectiles Support",
+            Self::ConcentratedEffect => "Concentrated Effect Support",
+            Self::SpellEcho => "Spell Echo Support",
+            Self::Brutality => "Brutality Support",
+            Self::ElementalFocus => "Elemental Focus Support",
+            Self::Fork => "Fork Support",
+            Self::Inspiration => "Inspiration Support",
+            Self::SwiftAffliction => "Swift Affliction Support",
         }
     }
 
@@ -208,6 +233,14 @@ impl SupportKind {
             Self::LifeLeech => "Interface\\Icons\\INV_Misc_Gem_02.blp",
             Self::Ignite => "Interface\\Icons\\INV_Misc_Gem_Crystal_01.blp",
             Self::Frostbite => "Interface\\Icons\\INV_Misc_Gem_Pearl_01.blp",
+            Self::GreaterMultipleProjectiles => "Interface\\Icons\\INV_Misc_Gem_Emerald_03.blp",
+            Self::ConcentratedEffect => "Interface\\Icons\\INV_Misc_Gem_Ruby_02.blp",
+            Self::SpellEcho => "Interface\\Icons\\INV_Misc_Gem_Sapphire_02.blp",
+            Self::Brutality => "Interface\\Icons\\INV_Misc_Gem_Bloodstone_02.blp",
+            Self::ElementalFocus => "Interface\\Icons\\INV_Misc_Gem_Topaz_02.blp",
+            Self::Fork => "Interface\\Icons\\INV_Misc_Gem_Variety_01.blp",
+            Self::Inspiration => "Interface\\Icons\\INV_Misc_Gem_Diamond_02.blp",
+            Self::SwiftAffliction => "Interface\\Icons\\INV_Misc_Gem_Amethyst_02.blp",
         }
     }
 
@@ -223,6 +256,14 @@ impl SupportKind {
             Self::LifeLeech => 95,
             Self::Ignite => 100,
             Self::Frostbite => 100,
+            Self::GreaterMultipleProjectiles => 220,
+            Self::ConcentratedEffect => 150,
+            Self::SpellEcho => 200,
+            Self::Brutality => 160,
+            Self::ElementalFocus => 160,
+            Self::Fork => 140,
+            Self::Inspiration => 170,
+            Self::SwiftAffliction => 140,
         }
     }
 
@@ -235,6 +276,12 @@ impl SupportKind {
             Self::Chain => "Requires Projectile",
             Self::Ignite | Self::Frostbite => "Requires Offensive Skill",
             Self::Empower | Self::CritStrikes | Self::LifeLeech => "Supports Any Skill",
+            Self::GreaterMultipleProjectiles | Self::Fork => "Requires Projectile",
+            Self::ConcentratedEffect => "Requires AoE",
+            Self::SpellEcho | Self::ElementalFocus => "Requires Spell",
+            Self::Brutality => "Requires a Physical skill",
+            Self::Inspiration => "Supports Any Skill",
+            Self::SwiftAffliction => "Requires a Duration or damage-over-time skill",
         }
     }
 
@@ -250,6 +297,14 @@ impl SupportKind {
             Self::LifeLeech => "Restores 2.5% Max HP when supported skill hits",
             Self::Ignite => "+25% Fire damage and inflicts a burning DoT",
             Self::Frostbite => "+25% Frost damage and chills targets (35% slow)",
+            Self::GreaterMultipleProjectiles => "Fires +5 additional projectiles, -30% hit damage",
+            Self::ConcentratedEffect => "+40% damage, -30% Area of Effect",
+            Self::SpellEcho => "+50% chance to cast twice, -10% damage",
+            Self::Brutality => "+40% damage for Physical skills",
+            Self::ElementalFocus => "+35% damage, but the skill can never critically strike",
+            Self::Fork => "+2 bounces and +1 projectile, -10% damage",
+            Self::Inspiration => "+35% recharge speed, -15% damage",
+            Self::SwiftAffliction => "+60% damage over time",
         }
     }
 
@@ -264,6 +319,12 @@ impl SupportKind {
                 Color::srgb(0.36, 0.68, 1.0)
             }
             Self::LifeLeech => Color::srgb(0.85, 0.42, 0.92),
+            Self::Brutality | Self::ConcentratedEffect => Color::srgb(0.95, 0.36, 0.32),
+            Self::GreaterMultipleProjectiles | Self::Fork => Color::srgb(0.32, 0.90, 0.45),
+            Self::SpellEcho | Self::ElementalFocus | Self::Inspiration => {
+                Color::srgb(0.36, 0.68, 1.0)
+            }
+            Self::SwiftAffliction => Color::srgb(0.85, 0.42, 0.92),
         }
     }
 }
@@ -279,6 +340,16 @@ pub(super) fn compatible(support: SupportKind, def: &AbilityDef) -> bool {
         SupportKind::FasterCasting => tags.has(SkillTags::SPELL),
         SupportKind::Ignite | SupportKind::Frostbite => !tags.has(SkillTags::DEFENSE),
         SupportKind::Empower | SupportKind::CritStrikes | SupportKind::LifeLeech => true,
+        SupportKind::GreaterMultipleProjectiles | SupportKind::Fork => {
+            tags.has(SkillTags::PROJECTILE)
+        }
+        SupportKind::ConcentratedEffect => tags.has(SkillTags::AOE),
+        SupportKind::SpellEcho | SupportKind::ElementalFocus => tags.has(SkillTags::SPELL),
+        SupportKind::Brutality => {
+            ability_profile(def).school == DamageSchool::Physical && !tags.has(SkillTags::DEFENSE)
+        }
+        SupportKind::Inspiration => true,
+        SupportKind::SwiftAffliction => tags.has(SkillTags::DURATION) || def.dot > 0.0,
     }
 }
 
@@ -297,6 +368,9 @@ pub(super) struct SupportEffect {
     pub frost_bonus: f32,
     pub burn: bool,
     pub chill: bool,
+    /// Local mod: damage-over-time multiplier, and "this skill cannot crit".
+    pub dot_mult: f32,
+    pub no_crit: bool,
 }
 
 impl Default for SupportEffect {
@@ -315,6 +389,8 @@ impl Default for SupportEffect {
             frost_bonus: 0.0,
             burn: false,
             chill: false,
+            dot_mult: 1.0,
+            no_crit: false,
         }
     }
 }
@@ -361,6 +437,37 @@ pub(super) fn supports_apply(def: &AbilityDef, linked: &[Option<SupportKind>; 2]
             SupportKind::Frostbite => {
                 out.frost_bonus += 0.25;
                 out.chill = true;
+            }
+            SupportKind::GreaterMultipleProjectiles => {
+                out.extra_projectiles += 5;
+                out.damage_mult *= 0.70;
+            }
+            SupportKind::ConcentratedEffect => {
+                out.area_mult = (out.area_mult - 0.30).max(0.4);
+                out.damage_mult *= 1.40;
+            }
+            SupportKind::SpellEcho => {
+                out.double_hit_bonus += 0.50;
+                out.damage_mult *= 0.90;
+            }
+            SupportKind::Brutality => {
+                out.damage_mult *= 1.40;
+            }
+            SupportKind::ElementalFocus => {
+                out.damage_mult *= 1.35;
+                out.no_crit = true;
+            }
+            SupportKind::Fork => {
+                out.extra_chains += 2;
+                out.extra_projectiles += 1;
+                out.damage_mult *= 0.90;
+            }
+            SupportKind::Inspiration => {
+                out.speed_bonus += 0.35;
+                out.damage_mult *= 0.85;
+            }
+            SupportKind::SwiftAffliction => {
+                out.dot_mult *= 1.60;
             }
         }
     }

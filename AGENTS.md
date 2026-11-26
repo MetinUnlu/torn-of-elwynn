@@ -215,8 +215,10 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 - Loot labels were not caught in a screenshot yet (the auto-player picks drops up within a second).
 - Some humanoid enemies (Defias) look naked: their clothing textures are missing from the data.
 - Early game is easy for a ranged Mage (the test hero was never hit).
-- The auto-player walks straight at monsters and can wedge itself against jungle trees off the road
-  (Stranglethorn); a human walks around. Teaching it to follow the road polyline would fix tests.
+- The auto-player now walks the road pack by pack, gives up on a pack after 6 s without a kill and
+  wiggles free; it still loses ~30 s in a pocket between a giant fern and a log about 80 yd down the
+  Stranglethorn road. A tighter trace of that road (`mod-layouts/gurubashi_arena.txt`) would help
+  players too.
 - The 15-minute victory timer (`data::VICTORY_SECS`) is still on.
 
 ## Next steps

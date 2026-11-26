@@ -16,6 +16,17 @@ use super::{data, AreaMode, Phase, Rng, Run, Selection};
 
 #[derive(Resource)]
 pub(super) struct Auto {
+    /// Local mod: road packs skipped because the bot could not reach them, and the progress clock.
+    skip: usize,
+    best_d: f32,
+    pack_stuck_t: f32,
+    /// Kills seen last, seconds without a new one, and seconds left ignoring nearby foes.
+    last_kills: u32,
+    no_kill_t: f32,
+    ignore_t: f32,
+    /// A random heading held for a moment to back out of a pocket between trunks and logs.
+    wiggle: Vec3,
+    wiggle_t: f32,
     class: usize,
     /// An index into [`data::MAPS`].
     map: usize,
@@ -107,6 +118,14 @@ pub(super) fn from_env() -> Option<Auto> {
         detour_t: 0.0,
         detour_sign: 1.0,
         seen: Vec::new(),
+        skip: 0,
+        best_d: f32::MAX,
+        pack_stuck_t: 0.0,
+        last_kills: 0,
+        no_kill_t: 0.0,
+        ignore_t: 0.0,
+        wiggle: Vec3::ZERO,
+        wiggle_t: 0.0,
     })
 }
 
@@ -125,6 +144,7 @@ pub(super) fn plan(
     hero: Query<&Transform, With<Hero>>,
     gems: Query<&Transform, (With<Gem>, Without<Hero>)>,
     foes: Query<(&Transform, &Enemy), Without<Hero>>,
+    spawner: Res<super::enemies::Spawner>,
 ) {
     let Some(hero) = hero.single().ok().filter(|_| !auto.idle) else {
         auto.dir = Vec3::ZERO;
@@ -141,14 +161,84 @@ pub(super) fn plan(
         .filter(|d| d.length() < 30.0)
         .min_by(|a, b| a.length().total_cmp(&b.length()))
         .map_or(Vec3::ZERO, |d| d.normalize_or_zero());
-    // Nothing to pick up: hunt the nearest camp, as a player clearing the zone would.
-    if want == Vec3::ZERO {
+    // Local mod: no kill in 6 s while foes are near means they sit where the bot cannot reach
+    // (behind a trunk, up a cliff): ignore them for a while, skip their pack and walk on.
+    let dt = time.delta_secs();
+    auto.ignore_t = (auto.ignore_t - dt).max(0.0);
+    if run.kills != auto.last_kills {
+        auto.last_kills = run.kills;
+        auto.no_kill_t = 0.0;
+    } else {
+        auto.no_kill_t += dt;
+        if auto.no_kill_t > 6.0 && auto.ignore_t <= 0.0 {
+            auto.no_kill_t = 0.0;
+            auto.ignore_t = 8.0;
+            let skip = auto.skip;
+            auto.skip = spawner
+                .packs
+                .iter()
+                .enumerate()
+                .find(|(i, p)| *i >= skip && !p.cleared)
+                .map_or(skip, |(i, _)| i + 1);
+            auto.best_d = f32::MAX;
+            let a = time.elapsed_secs() * 7.31;
+            auto.wiggle = Vec3::new(a.cos(), 0.0, a.sin());
+            auto.wiggle_t = 1.5;
+            info!("survivors auto: no kills for 6 s, walking on past pack {}", auto.skip - 1);
+        }
+    }
+    auto.wiggle_t = (auto.wiggle_t - dt).max(0.0);
+    if auto.wiggle_t > 0.0 {
+        auto.dir = auto.wiggle;
+        return;
+    }
+    // Nothing to pick up: fight what is close, as a player clearing the zone would.
+    if want == Vec3::ZERO && auto.ignore_t <= 0.0 {
         want = foes
             .iter()
             .filter(|(_, e)| !e.dead)
             .map(|(t, _)| flat(t.translation - at))
+            .filter(|d| d.length() < 22.0)
             .min_by(|a, b| a.length().total_cmp(&b.length()))
             .map_or(Vec3::ZERO, |d| d.normalize_or_zero());
+    }
+    // Local mod: otherwise walk the road to the next uncleared pack (packs are planned in road
+    // order), then to the boss, rather than beelining through jungle trees at a far camp.
+    if want == Vec3::ZERO {
+        let skip = auto.skip;
+        let goal = spawner
+            .packs
+            .iter()
+            .enumerate()
+            .find(|(i, p)| *i >= skip && !p.cleared)
+            .map_or(spawner.boss_pos, |(_, p)| p.pos);
+        let d = flat(goal - at);
+        if d.length() > 2.0 {
+            want = d.normalize_or_zero();
+        }
+        // No yard of progress in 4 s: that pack sits somewhere the bot cannot path; move on.
+        let dist = d.length();
+        if dist + 1.0 < auto.best_d {
+            auto.best_d = dist;
+            auto.pack_stuck_t = 0.0;
+        } else {
+            auto.pack_stuck_t += time.delta_secs();
+            if auto.pack_stuck_t > 4.0 {
+                let next = spawner
+                    .packs
+                    .iter()
+                    .enumerate()
+                    .find(|(i, p)| *i >= skip && !p.cleared)
+                    .map_or(skip, |(i, _)| i + 1);
+                auto.skip = next;
+                auto.best_d = f32::MAX;
+                auto.pack_stuck_t = 0.0;
+                info!("survivors auto: stuck, skipping road pack {}", next - 1);
+            }
+        }
+    } else {
+        auto.best_d = f32::MAX;
+        auto.pack_stuck_t = 0.0;
     }
     if want == Vec3::ZERO {
         let a = time.elapsed_secs() * 0.35;

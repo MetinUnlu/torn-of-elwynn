@@ -2574,9 +2574,9 @@ pub(super) fn icon_tooltip(
                         }
                         let text = super::items::mod_text(st, d.abs());
                         let (mark, color) = if d > 0.0 {
-                            ("\u{25B2} ", Color::srgb(0.12, 1.0, 0.0))
+                            ("", Color::srgb(0.12, 1.0, 0.0))
                         } else {
-                            ("\u{25BC} ", Color::srgb(1.0, 0.3, 0.3))
+                            ("", Color::srgb(1.0, 0.3, 0.3))
                         };
                         let text = if d > 0.0 { text } else { text.replacen('+', "-", 1) };
                         lines.insert(lines.len() - 1, TipLine::new(format!("{mark}{text}"), color));

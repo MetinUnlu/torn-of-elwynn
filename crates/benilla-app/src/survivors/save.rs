@@ -150,6 +150,7 @@ fn encode(run: &Run, stash: &super::town::Stash) -> String {
             run.tree[0], run.tree[1], run.tree[2], run.tree[3]
         ),
         format!("tier\t{}", run.tier),
+        format!("orbs\t{}\t{}\t{}", run.orbs[0], run.orbs[1], run.orbs[2]),
     ];
     for (i, it) in run.inv.gear.iter().enumerate() {
         if let Some(it) = it {
@@ -201,6 +202,11 @@ fn decode_into(text: &str, run: &mut Run, stash: &mut super::town::Stash) -> boo
             "gold" => run.gold = num(rest).unwrap_or(0) as u32,
             "points" => run.points = num(rest).unwrap_or(0) as u32,
             "tier" => run.tier = num(rest).unwrap_or(1).max(1) as u32,
+            "orbs" => {
+                for (i, w) in rest.split('\t').take(3).enumerate() {
+                    run.orbs[i] = w.parse().unwrap_or(0);
+                }
+            }
             "tree" => {
                 for (i, w) in rest.split('\t').take(4).enumerate() {
                     run.tree[i] = w.parse().unwrap_or(0);
@@ -307,6 +313,7 @@ mod tests {
         run.gold = 1234;
         run.points = 3;
         run.tier = 4;
+        run.orbs = [2, 0, 5];
         run.tree = [0b1011, 0, 7, 1 << 40];
         run.inv.gear[0] = Some(roll_gear_for_level(&mut rng, 9, Slot::Weapon, 0, Rarity::Epic));
         run.inv.gear[5] = Some(roll_unique(&mut rng, 9));
@@ -323,6 +330,7 @@ mod tests {
         assert!(decode_into(&text, &mut back, &mut back_stash));
         assert_eq!((back.level, back.gold, back.points, back.tier), (17, 1234, 3, 4));
         assert_eq!(back.tree, run.tree);
+        assert_eq!(back.orbs, [2, 0, 5]);
         let (a, b) = (run.inv.gear[0].as_ref().unwrap(), back.inv.gear[0].as_ref().unwrap());
         assert_eq!((a.name.as_str(), a.rarity, a.mods.len()), (b.name.as_str(), b.rarity, b.mods.len()));
         assert_eq!(back.inv.gear[5].as_ref().unwrap().rarity, Rarity::Legendary);

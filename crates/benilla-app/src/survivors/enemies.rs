@@ -159,6 +159,8 @@ pub(super) enum GemKind {
     Xp(u32),
     Heal(f32),
     Gold(u32),
+    /// Local mod: a crafting orb, by [`super::forge::ORB_NAMES`] index.
+    Orb(u8),
 }
 
 #[derive(Component)]
@@ -177,6 +179,8 @@ fn look_for(kind: GemKind) -> (u32, f32) {
         // `GoldPilesmall01.mdx`: a big pile for a big purse.
         GemKind::Gold(g) if g >= 40 => (2614, 0.9),
         GemKind::Gold(_) => (2614, 0.45),
+        // A big purple wisp: an orb is worth the detour.
+        GemKind::Orb(_) => (1307, 2.2),
         // `BFD_WispSmallPurple.mdx`.
         GemKind::Xp(xp) if xp >= 20 => (1307, 1.0),
         // `BFD_WispSmallGreen.mdx`.
@@ -993,6 +997,11 @@ pub(super) fn drop_loot(
 ) {
     let mut count = gems.iter().count();
     for d in drops.read() {
+        // Local mod: crafting orbs from champions (6%) and bosses (always one).
+        if d.boss || (d.champion && rng.f32() < 0.06) {
+            let orb = rng.index(super::forge::ORB_NAMES.len()) as u8;
+            spawn_gem(&mut commands, run.guid(), d.pos - Vec3::Z * 0.8, GemKind::Orb(orb));
+        }
         if d.boss || rng.f32() < 0.015 {
             let heal = GemKind::Heal(if d.boss { 1000.0 } else { 30.0 });
             spawn_gem(&mut commands, run.guid(), d.pos + Vec3::X * 0.8, heal);
@@ -1086,6 +1095,12 @@ pub(super) fn collect_gems(
                 GemKind::Xp(xp) => run.xp += xp as f32 * data::XP_RATE * stats.growth,
                 GemKind::Heal(hp) => run.hp = (run.hp + hp).min(stats.max_hp),
                 GemKind::Gold(g) => run.gold += g,
+                GemKind::Orb(o) => {
+                    let o = usize::from(o).min(run.orbs.len() - 1);
+                    run.orbs[o] += 1;
+                    run.version += 1;
+                    run.banner = Some((format!("{}! (use it at the forge)", super::forge::ORB_NAMES[o]), 3.0));
+                }
             }
             commands.entity(e).despawn();
             continue;

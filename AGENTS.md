@@ -233,6 +233,11 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     -10 armour; Arcane Supremacy: +1 to all skills, -12% health...). Tooltips show the price in red;
     `items::mod_text` prints negatives as "-12% Health". A test keeps every keystone covered.
 
+33. **Crafting orbs** (`forge::ORB_NAMES`, `Run::orbs`, `GemKind::Orb`): Orbs of Reforging, Ascension
+    and Imbuing drop from champions (6%) and bosses (always one), are picked up like gems (big purple
+    wisp, banner), saved, and pay for the matching forge craft before gold. Verified: a Westfall run
+    picked one up and the save holds `orbs 1 0 0`.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.

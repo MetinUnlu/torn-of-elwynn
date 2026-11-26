@@ -16,6 +16,18 @@ const GREEN: Color = Color::srgb(0.12, 1.0, 0.0);
 const RED: Color = Color::srgb(0.95, 0.35, 0.35);
 const FORGE_ORANGE: Color = Color::srgb(1.0, 0.62, 0.25);
 
+/// Local mod: the crafting orbs, one per craft, in [`Craft`] order. An orb pays for its craft
+/// instead of gold.
+pub(super) const ORB_NAMES: [&str; 3] = ["Orb of Reforging", "Orb of Ascension", "Orb of Imbuing"];
+
+fn orb_for(what: Craft) -> usize {
+    match what {
+        Craft::Reforge => 0,
+        Craft::Upgrade => 1,
+        Craft::Imbue => 2,
+    }
+}
+
 #[derive(Component)]
 pub(super) struct ForgeRoot;
 #[derive(Component)]
@@ -95,9 +107,17 @@ pub(super) fn forge_clicks(
             let msg = match run.inv.bag.get(i).and_then(Option::as_ref).map(|it| what.cost(it)) {
                 None => "That slot is empty.".to_string(),
                 Some(Err(why)) => why.to_string(),
-                Some(Ok(cost)) if cost > gold => format!("{} costs {cost} gold.", what.label()),
+                Some(Ok(cost)) if cost > gold && run.orbs[orb_for(what)] == 0 => {
+                    format!("{} costs {cost} gold or one {}.", what.label(), ORB_NAMES[orb_for(what)])
+                }
                 Some(Ok(cost)) => {
-                    run.gold -= cost;
+                    // An orb pays first; gold only when out of orbs.
+                    let orb = orb_for(what);
+                    if run.orbs[orb] > 0 {
+                        run.orbs[orb] -= 1;
+                    } else {
+                        run.gold -= cost;
+                    }
                     let r = &mut *run;
                     let it = r.inv.bag[i].as_mut().expect("checked above");
                     items::craft(&mut rng, it, what);
@@ -177,7 +197,15 @@ pub(super) fn build_forge(
                 })
                 .with_children(|hdr| {
                     hdr.spawn(hud::text_bundle(f, "Smith Argus  —  The Forge", 20.0, FORGE_ORANGE));
-                    hdr.spawn(hud::text_bundle(f, format!("Gold: {}g", run.gold), 16.0, hud::GOLD_TONE));
+                    hdr.spawn(hud::text_bundle(
+                        f,
+                        format!(
+                            "Gold: {}g   Orbs: {} / {} / {}",
+                            run.gold, run.orbs[0], run.orbs[1], run.orbs[2]
+                        ),
+                        16.0,
+                        hud::GOLD_TONE,
+                    ));
                 });
             panel.spawn(hud::text_bundle(
                 f,
@@ -257,7 +285,9 @@ pub(super) fn build_forge(
                             col.spawn(hud::text_bundle(f, items::mod_text(stat, v), 12.5, GREEN));
                         }
                         for what in [Craft::Reforge, Craft::Upgrade, Craft::Imbue] {
+                            let orbs = run.orbs[orb_for(what)];
                             let (cost_text, ok) = match what.cost(it) {
+                                Ok(_) if orbs > 0 => (format!("1 orb ({orbs} held)"), true),
                                 Ok(c) => (format!("{c}g"), run.gold >= c),
                                 Err(why) => (why.to_string(), false),
                             };

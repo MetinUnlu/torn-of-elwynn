@@ -62,6 +62,17 @@ fn save_path(class: &str) -> Option<std::path::PathBuf> {
     crate::local_state::home().map(|h| h.join(format!("survivors-save-{slug}.txt")))
 }
 
+/// Local mod: forget a class's character (the pause menu's "New character").
+pub(super) fn erase(class: &str) {
+    if let Some(path) = save_path(class) {
+        match std::fs::remove_file(&path) {
+            Ok(()) => info!("survivors: erased the {class} save"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => warn!("survivors: could not erase {}: {e}", path.display()),
+        }
+    }
+}
+
 /// Whether the run has loaded (or found no) save for its class yet, and the autosave clock.
 #[derive(Resource, Default)]
 pub(super) struct SaveState {

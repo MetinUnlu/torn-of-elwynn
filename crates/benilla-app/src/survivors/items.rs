@@ -1411,3 +1411,85 @@ mod tests {
         assert!(wep_50.mods[0].1 > wep_1.mods[0].1 * 5.0);
     }
 }
+
+// ── Local mod: loot labels. Diablo-style names over drops worth a look (Rare and up, uniques,
+// skills, gems), in their quality colour; plain whites and greens stay quiet. ──
+
+/// A screen label following one ground item.
+#[derive(Component)]
+pub(super) struct LootLabel(Entity);
+
+/// The ground item already has its label.
+#[derive(Component)]
+pub(super) struct Labeled;
+
+fn label_for(it: &Item, spells: Option<&crate::ui_action::Spells>) -> Option<(String, Color)> {
+    match it.kind {
+        ItemKind::Gear(_) => match it.rarity {
+            Rarity::Common | Rarity::Uncommon => None,
+            r => Some((it.name.clone(), r.color())),
+        },
+        ItemKind::Skill(_) => Some((
+            format!("Skill: {}", item_name(it, spells)),
+            Color::srgb(0.35, 0.85, 1.0),
+        )),
+        ItemKind::Support(g) => Some((g.name().to_string(), g.color())),
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub(super) fn loot_labels(
+    mut commands: Commands,
+    font: Option<Res<super::hud::HudFont>>,
+    spells: Option<Res<crate::ui_action::Spells>>,
+    ui_scale: Res<UiScale>,
+    fresh: Query<(Entity, &GroundItem), Without<Labeled>>,
+    targets: Query<&Transform, With<GroundItem>>,
+    cams: Query<(&Camera, &Transform), With<benilla_world::view::WorldCamera>>,
+    mut labels: Query<(Entity, &LootLabel, &mut Node, &mut Visibility)>,
+) {
+    let Some(font) = font else { return };
+    for (e, g) in &fresh {
+        commands.entity(e).insert(Labeled);
+        let Some((text, color)) = label_for(&g.item, spells.as_deref()) else {
+            continue;
+        };
+        commands.spawn((
+            LootLabel(e),
+            Node {
+                position_type: PositionType::Absolute,
+                padding: UiRect::axes(Val::Px(5.0), Val::Px(1.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
+            GlobalZIndex(5),
+            Visibility::Hidden,
+            super::hud::text_bundle(&font.0, text, 11.0, color),
+        ));
+    }
+    let Ok((cam, cam_tf)) = cams.single() else { return };
+    let s = ui_scale.0.max(0.01);
+    for (label, LootLabel(target), mut node, mut vis) in &mut labels {
+        let Ok(tf) = targets.get(*target) else {
+            // Picked up or gone: the label goes with it.
+            commands.entity(label).despawn();
+            continue;
+        };
+        let at = cam
+            .world_to_viewport(&GlobalTransform::from(*cam_tf), tf.translation + Vec3::Y * 1.3)
+            .ok();
+        let want = if at.is_some() {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *vis != want {
+            *vis = want;
+        }
+        if let Some(p) = at {
+            // Centred over the drop; ~60 px half-width is a fair guess for an item name.
+            node.left = Val::Px(p.x / s - 60.0);
+            node.top = Val::Px(p.y / s - 10.0);
+        }
+    }
+}

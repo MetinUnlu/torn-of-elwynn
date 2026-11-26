@@ -205,9 +205,14 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     leaders used to, ending a road after one elite); the camera arm keeps a floor (4.5 yd for solids,
     9 yd for canopies) so jungles don't collapse the view into the hero.
 
+27. **Loot labels and new character** (`items.rs` `loot_labels`, `hud.rs`, `save.rs`): Rare-and-up
+    gear, uniques, skills and gems show a coloured name over the drop until picked up; the pause menu
+    has **New character (erase save)**, which deletes the class's save and returns to the menu.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.
+- Loot labels were not caught in a screenshot yet (the auto-player picks drops up within a second).
 - Some humanoid enemies (Defias) look naked: their clothing textures are missing from the data.
 - Early game is easy for a ranged Mage (the test hero was never hit).
 - The auto-player walks straight at monsters and can wedge itself against jungle trees off the road
@@ -220,7 +225,7 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 2. **Zone polish**: the six roads are traced; each zone could get its own town dressing (today every
    zone reuses the Northshire layout from `town_scene.rs`) and themed packs along the road.
 3. **Balance**: early monsters are too weak for a ranged hero; tune the champion share and affix
-   numbers; consider a "new character" button in the menu (today: delete the save file).
+   numbers.
 
 ---
 

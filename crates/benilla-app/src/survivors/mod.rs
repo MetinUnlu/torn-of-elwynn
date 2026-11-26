@@ -178,6 +178,7 @@ impl Plugin for SurvivorsPlugin {
             // Local mod: the character is saved per class and continues next session.
             .init_resource::<save::SaveState>()
             .add_systems(Update, save::autosave.after(hud::keys))
+            .add_systems(Update, items::loot_labels.after(WorldStage::Input))
             .init_resource::<forge::ForgeState>()
             .add_systems(Startup, forge::setup_forge)
             .add_systems(

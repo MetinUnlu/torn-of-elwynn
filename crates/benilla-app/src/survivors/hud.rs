@@ -189,6 +189,8 @@ pub(super) enum UiAction {
     Interact,
     /// Local mod: click `[T]` button to recall to Town Sanctuary.
     RecallTown,
+    /// Local mod: erase this class's save and start it over from the menu.
+    NewCharacter,
 }
 
 /// The colour a button returns to when not hovered.
@@ -802,12 +804,13 @@ pub(super) fn setup_hud(
             for (label, action) in [
                 ("Resume", UiAction::Resume),
                 ("Abandon run", UiAction::MainMenu),
+                ("New character (erase save)", UiAction::NewCharacter),
                 ("Quit game", UiAction::Quit),
             ] {
                 root.spawn((
                     button(action, BUTTON),
                     Node {
-                        width: Val::Px(240.0),
+                        width: Val::Px(300.0),
                         justify_content: JustifyContent::Center,
                         padding: UiRect::axes(Val::Px(20.0), Val::Px(8.0)),
                         border: UiRect::all(Val::Px(2.0)),
@@ -1163,6 +1166,10 @@ pub(super) fn buttons(
                     (UiAction::MainMenu, Phase::Paused | Phase::GameOver) => next.set(Phase::Menu),
                     (UiAction::Quit, Phase::Paused | Phase::GameOver) => {
                         exit.write(AppExit::Success);
+                    }
+                    (UiAction::NewCharacter, Phase::Paused) => {
+                        super::save::erase(run.class.name);
+                        next.set(Phase::Menu);
                     }
                     (UiAction::RespawnTown, Phase::GameOver) => {
                         if let Ok((mut tf, mut hm, mut store)) = hero_q.single_mut() {

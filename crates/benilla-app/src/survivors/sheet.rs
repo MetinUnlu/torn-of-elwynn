@@ -803,7 +803,7 @@ pub(super) fn build_sheet(
                                         ));
                                     }
 
-                                    // 2 Linked Support Gem sockets
+                                    // Linked Support Gem sockets (items::SUPPORT_SOCKETS)
                                     card.spawn(Node {
                                         flex_direction: FlexDirection::Column,
                                         row_gap: Val::Px(4.0),
@@ -832,7 +832,7 @@ pub(super) fn build_sheet(
                                             ..default()
                                         })
                                         .with_children(|row| {
-                                            for s_idx in 0..2 {
+                                            for s_idx in 0..super::items::SUPPORT_SOCKETS {
                                                 let gem = run.inv.supports[i][s_idx];
                                                 let compat = gem.is_some_and(|g| {
                                                     skill_def.is_some_and(|(d, _)| gems::compatible(g, d))

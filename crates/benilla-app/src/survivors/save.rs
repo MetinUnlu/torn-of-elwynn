@@ -189,7 +189,7 @@ fn decode_into(text: &str, run: &mut Run, stash: &mut super::town::Stash) -> boo
     }
     run.inv.gear = Default::default();
     run.inv.skills = Default::default();
-    run.inv.supports = [[None; 2]; SKILL_SLOTS];
+    run.inv.supports = [[None; super::items::SUPPORT_SOCKETS]; SKILL_SLOTS];
     run.inv.bag = vec![None; BAG_SLOTS];
     stash.slots = vec![None; super::town::STASH_SLOTS];
     for line in lines {
@@ -226,7 +226,7 @@ fn decode_into(text: &str, run: &mut Run, stash: &mut super::town::Stash) -> boo
                 if let [i, k, g] = f[..] {
                     let gem = ALL_SUPPORTS.iter().find(|x| format!("{x:?}") == g).copied();
                     if let (Ok(i), Ok(k), Some(gem)) = (i.parse::<usize>(), k.parse::<usize>(), gem) {
-                        if i < SKILL_SLOTS && k < 2 {
+                        if i < SKILL_SLOTS && k < super::items::SUPPORT_SOCKETS {
                             run.inv.supports[i][k] = Some(gem);
                         }
                     }

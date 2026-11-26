@@ -395,7 +395,7 @@ impl Default for SupportEffect {
     }
 }
 
-pub(super) fn supports_apply(def: &AbilityDef, linked: &[Option<SupportKind>; 2]) -> SupportEffect {
+pub(super) fn supports_apply(def: &AbilityDef, linked: &[Option<SupportKind>]) -> SupportEffect {
     let mut out = SupportEffect::default();
     for g in linked.iter().flatten().copied() {
         if !compatible(g, def) {

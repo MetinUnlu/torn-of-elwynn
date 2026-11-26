@@ -12,6 +12,8 @@ use super::{Owned, Rng, Run, Stats};
 
 pub(super) const BAG_SLOTS: usize = 24;
 pub(super) const SKILL_SLOTS: usize = data::MAX_ABILITIES;
+/// Local mod: support gem sockets linked to each skill (PoE's links; three for stranger builds).
+pub(super) const SUPPORT_SOCKETS: usize = 3;
 
 /// Where a piece of gear is worn.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -336,7 +338,7 @@ impl Item {
 pub(super) struct Inventory {
     pub gear: [Option<Item>; 6],
     pub skills: [Option<Item>; SKILL_SLOTS],
-    pub supports: [[Option<super::gems::SupportKind>; 2]; SKILL_SLOTS],
+    pub supports: [[Option<super::gems::SupportKind>; SUPPORT_SOCKETS]; SKILL_SLOTS],
     pub bag: Vec<Option<Item>>,
 }
 

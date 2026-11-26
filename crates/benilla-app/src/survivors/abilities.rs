@@ -283,7 +283,7 @@ pub(super) fn cast_abilities(
             .supports
             .get(skill_slot)
             .copied()
-            .unwrap_or([None, None]);
+            .unwrap_or([None; super::items::SUPPORT_SOCKETS]);
         let sup = super::gems::supports_apply(def, &linked);
         let extra_school = match profile.school {
             super::gems::DamageSchool::Fire => sup.fire_bonus,

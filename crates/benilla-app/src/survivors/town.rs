@@ -1422,7 +1422,7 @@ pub(super) fn build_gem_vendor(
 
             panel.spawn(hud::text_bundle(
                 f,
-                "Support Gems link to matching Active Skills inside Inventory [I] (2 sockets per skill).",
+                "Support Gems link to matching Active Skills inside Inventory [I] (3 sockets per skill).",
                 12.0,
                 hud::DIM_GREY,
             ));

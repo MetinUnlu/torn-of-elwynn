@@ -91,7 +91,7 @@ Until endgame crafting, affixes, and item bases are finalized, loot uses a clear
 - **24-Slot Bag + Stash Integration**: Click to equip/socket, right-click to sell in vendor windows or move to stash.
 
 ### 5.2 PoE-Style Support Gems & Arcanist Lyra
-- Each of the **6 Active Skill Slots** carries **2 Support Gem Sockets**.
+- Each of the **6 Active Skill Slots** carries **3 Support Gem Sockets** (`items::SUPPORT_SOCKETS`).
 - Skills expose **Skill Tags** (`Melee`, `Projectile`, `Spell`, `AoE`, `Channeled`, `Movement`) and a **Damage School** (`Physical`, `Fire`, `Frost`, `Shadow`, `Holy`, `Nature`).
 - **Support Gems** only activate when linked to a skill matching their required tags:
   1. **Multistrike Support** *(Melee)*: `+35% Extra Strike Chance`, `+18% Attack Speed`, `-12% Hit Damage` (two rapid swings).

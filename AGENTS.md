@@ -254,6 +254,12 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     leaders their name in orange over their heads, on a dark backing; gone when they die. Verified
     on Westfall's boss.
 
+37. **More uniques** (`items::UNIQUES`, 18): see item 20; negative values are prices, shown in red
+    in tooltips and never scaled by item level.
+38. **Skills rank up through use** (`Run::skill_xp`, `Run::grant_skill_xp`, `items::SKILL_XP_PER_RANK`):
+    every slotted skill banks the hero's XP and ranks up at 120 x rank (banner); saved per skill key.
+    The skill tooltip shows "Rank progress: a / b XP". Unit-tested; not yet watched in game.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.

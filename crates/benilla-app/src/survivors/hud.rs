@@ -2576,7 +2576,19 @@ pub(super) fn icon_tooltip(
             item_tip(&it, &stats, spells.as_deref(), "Click: take it off")
         }),
         TipFor::Skill(i) => run.inv.skills.get(i).cloned().flatten().map(|it| {
-            item_tip(&it, &stats, spells.as_deref(), "Click: take it off")
+            let mut lines = item_tip(&it, &stats, spells.as_deref(), "Click: take it off");
+            // Local mod: progress toward the next rank earned through use.
+            if let super::items::ItemKind::Skill(key) = it.kind {
+                let text = if it.level >= data::MAX_ABILITY_LEVEL {
+                    "Highest rank".to_string()
+                } else {
+                    let have = run.skill_xp.get(key).copied().unwrap_or(0.0);
+                    let need = Run::skill_xp_needed(it.level);
+                    format!("Rank progress: {} / {} XP", have as u32, need as u32)
+                };
+                lines.insert(lines.len() - 1, TipLine::new(text, Color::srgb(0.55, 0.8, 1.0)));
+            }
+            lines
         }),
         TipFor::Bag(i) => run.inv.bag.get(i).cloned().flatten().map(|it| {
             let hint = format!("Click: use   Right-click: sell for {} gold", it.value());

@@ -10,8 +10,14 @@ WoW setting, played locally by the owner and their brother (no multiplayer yet).
 
 ## Ground rules
 
-- **Local only.** Never push to `origin`, never open PRs (the PR/`main`/realm process in the upstream section below
-  does **not** apply here). Work on the local branch `mod/big-hero-test`.
+- **Push only to the owner's repo, never to `origin`.** The owner's GitHub repo is
+  **MetinUnlu/torn-of-elwynn** (git remote `fork`). `origin` is the original author's repo
+  (OutThisLife/azeroth-survivors-re): never push there and never open PRs (the PR/`main`/realm
+  process in the upstream section below does **not** apply). Work on `mod/big-hero-test`; when the
+  owner asks to publish, fast-forward `main` to it (`git fetch . mod/big-hero-test:main`, no branch
+  switch) and `git push fork main`. Only push when the owner asks.
+- **Working hours.** The owner sometimes asks to pause game work (no test windows popping up); respect
+  that until they say otherwise.
 - **Never modify, extract-and-redistribute or publish WoW data.** The game reads Blizzard's MPQs at
   runtime from `..\Data`; that folder stays untouched. Don't claim the data; don't ship it.
 - Keep changes in `crates/benilla-app/src/survivors/` (prefer new files) and mark them with a

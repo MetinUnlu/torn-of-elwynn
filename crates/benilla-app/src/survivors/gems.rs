@@ -174,6 +174,19 @@ pub(super) enum SupportKind {
     Fork,
     Inspiration,
     SwiftAffliction,
+    // Local mod: third wave.
+    ViciousProjectiles,
+    MeleeSplash,
+    Ruthless,
+    ArcaneSurge,
+    AssassinsMark,
+}
+
+/// Local mod: Arcanist Lyra's shelf: ten gems that change with the road tier (drops bring the rest).
+pub(super) fn vendor_stock(tier: u32) -> Vec<SupportKind> {
+    let n = ALL_SUPPORTS.len();
+    let start = (tier as usize * 7) % n;
+    (0..10.min(n)).map(|k| ALL_SUPPORTS[(start + k) % n]).collect()
 }
 
 pub(super) static ALL_SUPPORTS: &[SupportKind] = &[
@@ -195,6 +208,11 @@ pub(super) static ALL_SUPPORTS: &[SupportKind] = &[
     SupportKind::Fork,
     SupportKind::Inspiration,
     SupportKind::SwiftAffliction,
+    SupportKind::ViciousProjectiles,
+    SupportKind::MeleeSplash,
+    SupportKind::Ruthless,
+    SupportKind::ArcaneSurge,
+    SupportKind::AssassinsMark,
 ];
 
 impl SupportKind {
@@ -218,6 +236,11 @@ impl SupportKind {
             Self::Fork => "Fork Support",
             Self::Inspiration => "Inspiration Support",
             Self::SwiftAffliction => "Swift Affliction Support",
+            Self::ViciousProjectiles => "Vicious Projectiles Support",
+            Self::MeleeSplash => "Melee Splash Support",
+            Self::Ruthless => "Ruthless Support",
+            Self::ArcaneSurge => "Arcane Surge Support",
+            Self::AssassinsMark => "Assassin's Mark Support",
         }
     }
 
@@ -241,6 +264,11 @@ impl SupportKind {
             Self::Fork => "Interface\\Icons\\INV_Misc_Gem_Variety_01.blp",
             Self::Inspiration => "Interface\\Icons\\INV_Misc_Gem_Diamond_02.blp",
             Self::SwiftAffliction => "Interface\\Icons\\INV_Misc_Gem_Amethyst_02.blp",
+            Self::ViciousProjectiles => "Interface\\Icons\\INV_Misc_Gem_Emerald_02.blp",
+            Self::MeleeSplash => "Interface\\Icons\\INV_Misc_Gem_Ruby_03.blp",
+            Self::Ruthless => "Interface\\Icons\\INV_Misc_Gem_Bloodstone_01.blp",
+            Self::ArcaneSurge => "Interface\\Icons\\INV_Misc_Gem_Sapphire_03.blp",
+            Self::AssassinsMark => "Interface\\Icons\\INV_Misc_Gem_Topaz_03.blp",
         }
     }
 
@@ -264,6 +292,11 @@ impl SupportKind {
             Self::Fork => 140,
             Self::Inspiration => 170,
             Self::SwiftAffliction => 140,
+            Self::ViciousProjectiles => 150,
+            Self::MeleeSplash => 130,
+            Self::Ruthless => 160,
+            Self::ArcaneSurge => 150,
+            Self::AssassinsMark => 170,
         }
     }
 
@@ -282,6 +315,10 @@ impl SupportKind {
             Self::Brutality => "Requires a Physical skill",
             Self::Inspiration => "Supports Any Skill",
             Self::SwiftAffliction => "Requires a Duration or damage-over-time skill",
+            Self::ViciousProjectiles => "Requires Projectile",
+            Self::MeleeSplash | Self::Ruthless => "Requires Melee",
+            Self::ArcaneSurge => "Requires Spell",
+            Self::AssassinsMark => "Supports Any Skill",
         }
     }
 
@@ -305,6 +342,11 @@ impl SupportKind {
             Self::Fork => "+2 bounces and +1 projectile, -10% damage",
             Self::Inspiration => "+35% recharge speed, -15% damage",
             Self::SwiftAffliction => "+60% damage over time",
+            Self::ViciousProjectiles => "+30% hit damage and +30% damage over time for projectiles",
+            Self::MeleeSplash => "+50% melee area, -10% damage",
+            Self::Ruthless => "+20% extra strike chance and +30% crit multiplier",
+            Self::ArcaneSurge => "+15% cast speed and +15% spell damage",
+            Self::AssassinsMark => "+20% crit chance, +50% crit multiplier, -15% damage",
         }
     }
 
@@ -325,6 +367,9 @@ impl SupportKind {
                 Color::srgb(0.36, 0.68, 1.0)
             }
             Self::SwiftAffliction => Color::srgb(0.85, 0.42, 0.92),
+            Self::MeleeSplash | Self::Ruthless => Color::srgb(0.95, 0.36, 0.32),
+            Self::ViciousProjectiles | Self::AssassinsMark => Color::srgb(0.32, 0.90, 0.45),
+            Self::ArcaneSurge => Color::srgb(0.36, 0.68, 1.0),
         }
     }
 }
@@ -350,6 +395,10 @@ pub(super) fn compatible(support: SupportKind, def: &AbilityDef) -> bool {
         }
         SupportKind::Inspiration => true,
         SupportKind::SwiftAffliction => tags.has(SkillTags::DURATION) || def.dot > 0.0,
+        SupportKind::ViciousProjectiles => tags.has(SkillTags::PROJECTILE),
+        SupportKind::MeleeSplash | SupportKind::Ruthless => tags.has(SkillTags::MELEE),
+        SupportKind::ArcaneSurge => tags.has(SkillTags::SPELL),
+        SupportKind::AssassinsMark => true,
     }
 }
 
@@ -469,6 +518,27 @@ pub(super) fn supports_apply(def: &AbilityDef, linked: &[Option<SupportKind>]) -
             SupportKind::SwiftAffliction => {
                 out.dot_mult *= 1.60;
             }
+            SupportKind::ViciousProjectiles => {
+                out.damage_mult *= 1.30;
+                out.dot_mult *= 1.30;
+            }
+            SupportKind::MeleeSplash => {
+                out.area_mult += 0.50;
+                out.damage_mult *= 0.90;
+            }
+            SupportKind::Ruthless => {
+                out.double_hit_bonus += 0.20;
+                out.crit_mult_bonus += 0.30;
+            }
+            SupportKind::ArcaneSurge => {
+                out.speed_bonus += 0.15;
+                out.damage_mult *= 1.15;
+            }
+            SupportKind::AssassinsMark => {
+                out.crit_bonus += 0.20;
+                out.crit_mult_bonus += 0.50;
+                out.damage_mult *= 0.85;
+            }
         }
     }
     out
@@ -489,6 +559,17 @@ mod tests {
         assert!(compatible(SupportKind::MultiProjectile, fireball));
         assert!(compatible(SupportKind::MultiProjectile, shot));
         assert!(!compatible(SupportKind::MultiProjectile, cleave));
+    }
+
+    #[test]
+    fn every_gem_supports_some_skill() {
+        for &g in ALL_SUPPORTS {
+            assert!(
+                crate::survivors::data::ABILITIES.iter().any(|a| compatible(g, a)),
+                "{} supports nothing",
+                g.name()
+            );
+        }
     }
 
     #[test]

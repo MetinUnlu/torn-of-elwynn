@@ -260,6 +260,11 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     every slotted skill banks the hero's XP and ranks up at 120 x rank (banner); saved per skill key.
     The skill tooltip shows "Rank progress: a / b XP". Unit-tested; not yet watched in game.
 
+39. **23 support gems and a rotating shelf** (`gems.rs`): five more (Vicious Projectiles, Melee Splash,
+    Ruthless, Arcane Surge, Assassin's Mark); Arcanist Lyra now stocks ten that change with the road
+    tier (`gems::vendor_stock`), the rest drop. A test checks every gem supports some skill. The
+    vendor screen with the new shelf was not looked at in game.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.

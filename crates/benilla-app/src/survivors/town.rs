@@ -1422,7 +1422,7 @@ pub(super) fn build_gem_vendor(
 
             panel.spawn(hud::text_bundle(
                 f,
-                "Support Gems link to matching Active Skills inside Inventory [I] (3 sockets per skill).",
+                "Support Gems link to matching Active Skills inside Inventory [I] (3 sockets per skill). New stock every tier; the rest drop from monsters.",
                 12.0,
                 hud::DIM_GREY,
             ));
@@ -1436,7 +1436,8 @@ pub(super) fn build_gem_vendor(
                     ..default()
                 })
                 .with_children(|grid| {
-                    for &gem in super::gems::ALL_SUPPORTS {
+                    // Local mod: a rotating shelf of ten, changing with the tier.
+                    for gem in super::gems::vendor_stock(run.tier) {
                         let price = gem.price();
                         let can_buy = run.gold >= price;
                         grid.spawn((

@@ -1130,7 +1130,12 @@ pub(super) fn collect_gems(
         }
         if dist < 0.9 {
             match g.kind {
-                GemKind::Xp(xp) => run.xp += xp as f32 * data::XP_RATE * stats.growth,
+                GemKind::Xp(xp) => {
+                    let gained = xp as f32 * data::XP_RATE * stats.growth;
+                    run.xp += gained;
+                    // Local mod: slotted skills learn from the same kills (PoE gem experience).
+                    run.grant_skill_xp(gained);
+                }
                 GemKind::Heal(hp) => run.hp = (run.hp + hp).min(stats.max_hp),
                 GemKind::Gold(g) => run.gold += g,
                 GemKind::Orb(o) => {

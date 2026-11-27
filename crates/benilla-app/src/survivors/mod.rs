@@ -461,6 +461,8 @@ pub(super) struct Run {
     pub dodge_acc: f32,
     /// Local mod: crafting orbs held: reforging, ascension, imbuing (`forge::ORB_NAMES`).
     pub orbs: [u32; 3],
+    /// Local mod: experience each skill has earned toward its next rank, by ability key.
+    pub skill_xp: std::collections::HashMap<&'static str, f32>,
     /// Local mod: monster level offset (Dev/Admin panel).
     pub monster_level_offset: i32,
     /// Local mod: active area (Town Sanctuary or Road tier).
@@ -512,6 +514,7 @@ impl Default for Run {
             god_mode: false,
             dodge_acc: 0.0,
             orbs: [0; 3],
+            skill_xp: std::collections::HashMap::new(),
             monster_level_offset: 0,
             area: AreaMode::Town,
             tier: 1,

@@ -11,6 +11,8 @@ use super::units::{self, flat};
 use super::{Owned, Rng, Run, Stats};
 
 pub(super) const BAG_SLOTS: usize = 24;
+/// Local mod: skill experience per rank step (rank 2 at 120, rank 3 at 240 more...).
+const SKILL_XP_PER_RANK: f32 = 120.0;
 pub(super) const SKILL_SLOTS: usize = data::MAX_ABILITIES;
 /// Local mod: support gem sockets linked to each skill (PoE's links; three for stranger builds).
 pub(super) const SUPPORT_SOCKETS: usize = 3;
@@ -557,6 +559,35 @@ impl Run {
         }
         self.sync_abilities();
         Ok(())
+    }
+
+    /// Local mod: experience a skill needs to go from `level` to the next rank.
+    pub(super) fn skill_xp_needed(level: u8) -> f32 {
+        SKILL_XP_PER_RANK * f32::from(level.max(1))
+    }
+
+    /// Local mod: every slotted skill below the top rank earns `amount`; full bars rank up.
+    pub(super) fn grant_skill_xp(&mut self, amount: f32) {
+        let mut ranked: Vec<(&'static str, u8)> = Vec::new();
+        for it in self.inv.skills.iter_mut().flatten() {
+            let ItemKind::Skill(key) = it.kind else { continue };
+            if it.level >= data::MAX_ABILITY_LEVEL {
+                continue;
+            }
+            let bank = self.skill_xp.entry(key).or_insert(0.0);
+            *bank += amount;
+            let need = Self::skill_xp_needed(it.level);
+            if *bank >= need {
+                *bank -= need;
+                it.level += 1;
+                ranked.push((key, it.level));
+            }
+        }
+        if let Some(&(key, level)) = ranked.last() {
+            self.sync_abilities();
+            let name = key.replace('_', " ");
+            self.banner = Some((format!("Your {name} reaches rank {level} through use!"), 3.0));
+        }
     }
 
     /// Right click on a bag item: sell it for gold.

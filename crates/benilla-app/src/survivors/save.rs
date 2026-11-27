@@ -174,6 +174,9 @@ fn encode(run: &Run, stash: &super::town::Stash) -> String {
             out.push(format!("bag\t{i}\t{}", encode_item(it)));
         }
     }
+    for (key, xp) in &run.skill_xp {
+        out.push(format!("skillxp\t{key}\t{xp}"));
+    }
     for (i, it) in stash.slots.iter().enumerate() {
         if let Some(it) = it {
             out.push(format!("stash\t{i}\t{}", encode_item(it)));
@@ -202,6 +205,15 @@ fn decode_into(text: &str, run: &mut Run, stash: &mut super::town::Stash) -> boo
             "gold" => run.gold = num(rest).unwrap_or(0) as u32,
             "points" => run.points = num(rest).unwrap_or(0) as u32,
             "tier" => run.tier = num(rest).unwrap_or(1).max(1) as u32,
+            "skillxp" => {
+                if let Some((key, xp)) = rest.split_once('\t') {
+                    if let (Some(def), Ok(xp)) =
+                        (data::ABILITIES.iter().find(|a| a.key == key), xp.parse::<f32>())
+                    {
+                        run.skill_xp.insert(def.key, xp);
+                    }
+                }
+            }
             "orbs" => {
                 for (i, w) in rest.split('\t').take(3).enumerate() {
                     run.orbs[i] = w.parse().unwrap_or(0);
@@ -314,6 +326,7 @@ mod tests {
         run.points = 3;
         run.tier = 4;
         run.orbs = [2, 0, 5];
+        run.skill_xp.insert(data::ABILITIES[0].key, 77.5);
         run.tree = [0b1011, 0, 7, 1 << 40];
         run.inv.gear[0] = Some(roll_gear_for_level(&mut rng, 9, Slot::Weapon, 0, Rarity::Epic));
         run.inv.gear[5] = Some(roll_unique(&mut rng, 9));
@@ -331,6 +344,7 @@ mod tests {
         assert_eq!((back.level, back.gold, back.points, back.tier), (17, 1234, 3, 4));
         assert_eq!(back.tree, run.tree);
         assert_eq!(back.orbs, [2, 0, 5]);
+        assert_eq!(back.skill_xp.get(data::ABILITIES[0].key), Some(&77.5));
         let (a, b) = (run.inv.gear[0].as_ref().unwrap(), back.inv.gear[0].as_ref().unwrap());
         assert_eq!((a.name.as_str(), a.rarity, a.mods.len()), (b.name.as_str(), b.rarity, b.mods.len()));
         assert_eq!(back.inv.gear[5].as_ref().unwrap().rarity, Rarity::Legendary);
@@ -339,5 +353,17 @@ mod tests {
         assert!(back.inv.bag[7].is_some());
         assert!(back_stash.slots[2].is_some());
         assert_eq!(back.abilities.len(), 1);
+    }
+
+    #[test]
+    fn skills_rank_up_through_use() {
+        let mut run = Run::default();
+        run.inv.skills[0] = Some(Item::skill(data::ABILITIES[0].key, 1));
+        run.sync_abilities();
+        run.grant_skill_xp(Run::skill_xp_needed(1) - 1.0);
+        assert_eq!(run.inv.skills[0].as_ref().unwrap().level, 1);
+        run.grant_skill_xp(5.0);
+        assert_eq!(run.inv.skills[0].as_ref().unwrap().level, 2);
+        assert_eq!(run.abilities[0].level, 2, "the cast list follows the slot");
     }
 }

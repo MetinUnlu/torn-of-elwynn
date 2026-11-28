@@ -118,6 +118,9 @@ impl ZoneLayout {
     }
 
     /// Local mod: Number of monster packs along the combat highway.
+    // Local mod: roads are now planned by length (`enemies::plan_groups`, VISION 8.3); the
+    // layout's pack count stays readable for the layout test and future per-zone density.
+    #[allow(dead_code)]
     pub(super) fn effective_pack_count(&self) -> usize {
         self.road_packs
             .unwrap_or_else(|| self.encounters.len().max(12))

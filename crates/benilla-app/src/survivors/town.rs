@@ -265,6 +265,19 @@ pub(super) fn enter_road(
     collision: &WorldCollision,
 ) {
     let start = road_start_pos(stage, layouts);
+    // Local mod (VISION 8.6): a stored return point is used once, then forgotten.
+    if let Some(back) = run.return_point.take().filter(|_| run.road_seeded) {
+        teleport_hero(tf, hm, back, world, collision);
+        run.area = AreaMode::Road { tier: run.tier };
+        run.banner = Some((
+            format!(
+                "Back on the road, {} yd in. The groups you cleared stay cleared.",
+                flat(back - start).length().round() as i32
+            ),
+            3.5,
+        ));
+        return;
+    }
     teleport_hero(tf, hm, start, world, collision);
     run.area = AreaMode::Road { tier: run.tier };
     run.banner = Some((
@@ -282,6 +295,10 @@ pub(super) fn recall_to_town(
     world: &WorldPoint,
     collision: &WorldCollision,
 ) {
+    // Local mod (VISION 8.6): remember where the hero left the road (a death leaves the body here).
+    if matches!(run.area, AreaMode::Road { .. }) && !run.road_boss_slain {
+        run.return_point = Some(tf.translation);
+    }
     let tpos = town_pos(stage, layouts);
     teleport_hero(tf, hm, tpos, world, collision);
     run.area = AreaMode::Town;
@@ -386,6 +403,7 @@ pub(super) fn activate_interactable(
     match kind {
         InteractKind::MapPortal => {
             if run.road_boss_slain {
+                run.return_point = None;
                 run.tier += 1;
                 run.road_boss_slain = false;
                 run.road_seeded = false;
@@ -398,6 +416,7 @@ pub(super) fn activate_interactable(
             enter_road(run, stage, layouts, tf, hm, world, collision);
         }
         InteractKind::ExitPortal => {
+            run.return_point = None;
             run.tier += 1;
             run.road_boss_slain = false;
             run.road_seeded = false;
@@ -439,7 +458,7 @@ fn respec(run: &mut Run) {
         (format!("Brother Sammuel: \"Return with {cost} gold.\""), 3.0)
     } else {
         run.gold -= cost;
-        run.tree = [0; 4];
+        run.tree = [0; super::tree::TREE_WORDS];
         run.points += taken;
         run.version += 1;
         (format!("Your mind is clear: {taken} passive points refunded (P to spend)."), 4.0)
@@ -498,7 +517,11 @@ pub(super) fn update_interactables(
                 } else {
                     run.tier
                 };
-                format!("[E] Enter {} (Tier {tier})", data::MAPS[stage].name)
+                if run.return_point.is_some() && !run.road_boss_slain && run.road_seeded {
+                    format!("[E] Return to where you left {} (Tier {tier})", data::MAPS[stage].name)
+                } else {
+                    format!("[E] Enter {} (Tier {tier})", data::MAPS[stage].name)
+                }
             }
             InteractKind::ExitPortal => {
                 format!("[E] Enter Portal to Tier {}", run.tier + 1)

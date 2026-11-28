@@ -1,6 +1,8 @@
-//! Local mod: Separate 180-node Passive Skill Tree (`Phase::SkillTree`, opened via `P` / `K`)
-//! with pan & zoom canvas, 3 primary attribute sectors (Strength, Agility, Intelligence),
-//! hybrid ring bridges, notables, and keystones backed by a 256-bit `[u64; 4]` allocation mask.
+//! Local mod: Separate Passive Skill Tree (`Phase::SkillTree`, opened via `P` / `K`) with pan &
+//! zoom canvas, 3 primary attribute sectors (Strength, Agility, Intelligence), hybrid ring
+//! bridges, notables, keystones and (VISION 8.10) an outer ring of PoE-style cluster wheels;
+//! about 350 nodes, backed by a 512-bit `[u64; TREE_WORDS]` allocation mask. A relaxation pass
+//! keeps every pair of nodes apart so none draw over each other.
 
 use std::sync::LazyLock;
 
@@ -10,8 +12,23 @@ use bevy::prelude::*;
 use super::data::Stat;
 use super::{hud, Phase, Run};
 
-pub(super) const TREE_SIZE: f32 = 1600.0;
-pub(super) const CENTER: f32 = 800.0;
+pub(super) const TREE_SIZE: f32 = 1800.0;
+pub(super) const CENTER: f32 = 900.0;
+/// Words in `Run::tree`: room for 512 nodes. Old saves wrote 4 words and still load.
+pub(super) const TREE_WORDS: usize = 8;
+/// The clear gap kept between the edges of any two node circles.
+const NODE_GAP: f32 = 14.0;
+
+/// The drawn diameter of a node.
+pub(super) fn node_size(n: &NodeDef) -> f32 {
+    if n.keystone {
+        34.0
+    } else if n.notable {
+        26.0
+    } else {
+        18.0
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Sector {
@@ -343,16 +360,16 @@ fn build_graph() -> Graph {
         links.push((k0, rim2));
         links.push((k2, rim2));
 
-        (left_arc[1], right_arc[1], k1, k2)
+        (left_arc[1], right_arc[1], k1, k2, [k1, rim1, k0, rim2, k2])
     };
 
     // Angles in screen coordinates (0=East, +90=South, -90=North):
     // Strength: North-West (-150 deg)
     // Agility:  North-East (-30 deg)
     // Intelligence: South (+90 deg)
-    let (str_l, str_r, str_k_l, str_k_r) = build_wing(Sector::Strength, -150.0);
-    let (agi_l, agi_r, agi_k_l, agi_k_r) = build_wing(Sector::Agility, -30.0);
-    let (int_l, int_r, int_k_l, int_k_r) = build_wing(Sector::Intelligence, 90.0);
+    let (str_l, str_r, str_k_l, str_k_r, str_rim) = build_wing(Sector::Strength, -150.0);
+    let (agi_l, agi_r, agi_k_l, agi_k_r, agi_rim) = build_wing(Sector::Agility, -30.0);
+    let (int_l, int_r, int_k_l, int_k_r, int_rim) = build_wing(Sector::Intelligence, 90.0);
 
     // Hybrid bridges linking the 3 sectors into a single grand web:
     // STR <-> AGI (North bridge around -90 deg)
@@ -448,7 +465,194 @@ fn build_graph() -> Graph {
     links.push((int_k_r, w_outer));
     links.push((str_k_l, w_outer));
 
+    // Local mod (VISION 8.10): the outer ring of cluster wheels, appended after the original
+    // nodes so saved allocations keep their indices.
+    for (sector, base_deg, rim, themes) in [
+        (Sector::Strength, -150.0, str_rim, &STR_WHEELS),
+        (Sector::Agility, -30.0, agi_rim, &AGI_WHEELS),
+        (Sector::Intelligence, 90.0, int_rim, &INT_WHEELS),
+    ] {
+        for (k, (&anchor, &theme)) in rim.iter().zip(themes.iter()).enumerate() {
+            let off = -40.0 + 20.0 * k as f32;
+            wheel(
+                &mut nodes,
+                &mut links,
+                anchor,
+                base_deg + off,
+                700.0,
+                615.0,
+                sector,
+                theme,
+            );
+        }
+    }
+    for (k, (inner, outer)) in [(n_bridge, n_outer), (e_bridge, e_outer), (w_bridge, w_outer)]
+        .into_iter()
+        .enumerate()
+    {
+        let deg = [-90.0, 30.0, 150.0][k];
+        wheel(&mut nodes, &mut links, inner, deg, 395.0, 300.0, Sector::Hybrid, HYBRID_WHEELS[k * 2]);
+        wheel(&mut nodes, &mut links, outer, deg, 700.0, 615.0, Sector::Hybrid, HYBRID_WHEELS[k * 2 + 1]);
+    }
+
+    relax(&mut nodes);
     Graph { nodes, links }
+}
+
+/// A cluster wheel's notable: its name, stat and value; the six ring minors take the same stat
+/// at a third of the value, alternating with the sector's attribute.
+type Theme = (&'static str, Stat, f32);
+
+const STR_WHEELS: [Theme; 5] = [
+    ("Bloodthirst", Stat::MaxHp, 0.14),
+    ("Unstoppable Charge", Stat::Speed, 0.10),
+    ("Skullsplitter", Stat::Damage, 16.0),
+    ("Shieldwall", Stat::Armor, 8.0),
+    ("Rend and Tear", Stat::PhysAmp, 0.20),
+];
+const AGI_WHEELS: [Theme; 5] = [
+    ("Eagle Eye", Stat::Crit, 0.07),
+    ("Quickdraw", Stat::Haste, 0.11),
+    ("Ambush", Stat::CritMult, 0.30),
+    ("Wind Walker", Stat::Speed, 0.11),
+    ("Hundred Cuts", Stat::DoubleHit, 0.09),
+];
+const INT_WHEELS: [Theme; 5] = [
+    ("Living Bomb", Stat::FireAmp, 0.22),
+    ("Shatter", Stat::FrostAmp, 0.22),
+    ("Shadow Weaving", Stat::ShadowAmp, 0.22),
+    ("Divine Fury", Stat::HolyAmp, 0.22),
+    ("Moonkin Form", Stat::NatureAmp, 0.22),
+];
+const HYBRID_WHEELS: [Theme; 6] = [
+    ("Bladestorm", Stat::DoubleHit, 0.10),
+    ("Rampage", Stat::Damage, 16.0),
+    ("Arcane Archer", Stat::SpellAmp, 0.16),
+    ("Trueshot Aura", Stat::Crit, 0.06),
+    ("Crusader Strike", Stat::HolyAmp, 0.18),
+    ("Seal of Command", Stat::PhysAmp, 0.18),
+];
+
+/// The name of a ring minor that carries `stat`.
+fn theme_minor(stat: Stat) -> &'static str {
+    match stat {
+        Stat::MaxHp => "Thick Blood",
+        Stat::Speed => "Momentum",
+        Stat::Damage => "Sharpened Edge",
+        Stat::Armor => "Plated",
+        Stat::PhysAmp => "Brutal Force",
+        Stat::Crit => "Keen Eye",
+        Stat::Haste => "Quick Hands",
+        Stat::CritMult => "Cruelty",
+        Stat::DoubleHit => "Follow Through",
+        Stat::FireAmp => "Kindling",
+        Stat::FrostAmp => "Rime",
+        Stat::ShadowAmp => "Dusk",
+        Stat::HolyAmp => "Radiance",
+        Stat::NatureAmp => "Thornroot",
+        Stat::SpellAmp => "Spellcraft",
+        _ => "Attunement",
+    }
+}
+
+/// One PoE-style cluster wheel: a path node from `anchor` at radius `path_r`, then six minors
+/// in a ring around a notable at radius `r` (angle `deg`); the ring's nearest node is the entry
+/// and the notable hangs off the two ring nodes beside the far side.
+#[allow(clippy::too_many_arguments)]
+fn wheel(
+    nodes: &mut Vec<NodeDef>,
+    links: &mut Vec<(usize, usize)>,
+    anchor: usize,
+    deg: f32,
+    r: f32,
+    path_r: f32,
+    sector: Sector,
+    (name, stat, value): Theme,
+) {
+    let polar = |a: f32, rad: f32| {
+        let t = a.to_radians();
+        (CENTER + t.cos() * rad, CENTER + t.sin() * rad)
+    };
+    let attr = match sector {
+        Sector::Strength => Some((Stat::Strength, "Might")),
+        Sector::Agility => Some((Stat::Agility, "Grace")),
+        Sector::Intelligence => Some((Stat::Intelligence, "Wisdom")),
+        _ => None,
+    };
+    let push = |nodes: &mut Vec<NodeDef>, name, stat, value, (x, y): (f32, f32), notable| {
+        nodes.push(NodeDef {
+            name,
+            stat,
+            value,
+            x,
+            y,
+            notable,
+            keystone: false,
+            sector,
+        });
+        nodes.len() - 1
+    };
+    let path = push(nodes, theme_minor(stat), stat, value * 0.3, polar(deg, path_r), false);
+    links.push((anchor, path));
+    let (cx, cy) = polar(deg, r);
+    // The ring starts at the node facing the origin.
+    let inward = (deg + 180.0).to_radians();
+    let ring: Vec<usize> = (0..6)
+        .map(|k| {
+            let a = inward + k as f32 * std::f32::consts::TAU / 6.0;
+            let at = (cx + a.cos() * 52.0, cy + a.sin() * 52.0);
+            let (n, s, v) = match attr {
+                Some((s, n)) if k % 2 == 1 => (n, s, 5.0),
+                _ => (theme_minor(stat), stat, value * 0.3),
+            };
+            push(nodes, n, s, v, at, false)
+        })
+        .collect();
+    links.push((path, ring[0]));
+    for k in 0..6 {
+        links.push((ring[k], ring[(k + 1) % 6]));
+    }
+    let hub = push(nodes, name, stat, value, (cx, cy), true);
+    links.push((ring[2], hub));
+    links.push((ring[4], hub));
+}
+
+/// Push apart any two nodes closer than their radii plus [`NODE_GAP`]; the Origin stays put.
+fn relax(nodes: &mut [NodeDef]) {
+    for _ in 0..200 {
+        let mut moved = false;
+        for i in 0..nodes.len() {
+            for j in (i + 1)..nodes.len() {
+                let want = (node_size(&nodes[i]) + node_size(&nodes[j])) * 0.5 + NODE_GAP;
+                let (dx, dy) = (nodes[j].x - nodes[i].x, nodes[j].y - nodes[i].y);
+                let d = (dx * dx + dy * dy).sqrt();
+                if d >= want {
+                    continue;
+                }
+                moved = true;
+                // Coincident nodes part along a direction fixed by their indices.
+                let (ux, uy) = if d > 1e-3 {
+                    (dx / d, dy / d)
+                } else {
+                    let a = (i * 7 + j * 13) as f32;
+                    (a.cos(), a.sin())
+                };
+                let need = want - d + 0.5;
+                let (si, sj) = if i == 0 { (0.0, need) } else { (need * 0.5, need * 0.5) };
+                nodes[i].x -= ux * si;
+                nodes[i].y -= uy * si;
+                nodes[j].x += ux * sj;
+                nodes[j].y += uy * sj;
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+    for n in nodes.iter_mut() {
+        n.x = n.x.clamp(24.0, TREE_SIZE - 24.0);
+        n.y = n.y.clamp(24.0, TREE_SIZE - 24.0);
+    }
 }
 
 static GRAPH: LazyLock<Graph> = LazyLock::new(build_graph);
@@ -461,14 +665,14 @@ impl Run {
         if i == 0 {
             return true;
         }
-        if i >= NODES.len() || i >= 256 {
+        if i >= NODES.len() || i >= TREE_WORDS * 64 {
             return false;
         }
         (self.tree[i / 64] & (1u64 << (i % 64))) != 0
     }
 
     pub fn can_take(&self, i: usize) -> bool {
-        if i == 0 || i >= NODES.len() || i >= 256 || self.has_node(i) {
+        if i == 0 || i >= NODES.len() || i >= TREE_WORDS * 64 || self.has_node(i) {
             return false;
         }
         LINKS.iter().any(|&(a, b)| {
@@ -874,13 +1078,7 @@ pub(super) fn build_skill_tree(
         for (i, n) in NODES.iter().enumerate() {
             let taken = run.has_node(i);
             let avail = run.can_take(i);
-            let size = if n.keystone {
-                34.0
-            } else if n.notable {
-                26.0
-            } else {
-                18.0
-            };
+            let size = node_size(n);
             let sc = n.sector.color();
             let (bg, border) = if taken {
                 (Color::srgb(0.24, 0.20, 0.06), Color::srgb(1.0, 0.85, 0.25))
@@ -943,9 +1141,22 @@ mod tests {
     use std::collections::{HashSet, VecDeque};
 
     #[test]
-    fn tree_has_180_plus_connected_nodes_within_bitset() {
-        assert!(NODES.len() >= 175, "expected >= 175 nodes, got {}", NODES.len());
-        assert!(NODES.len() <= 255, "exceeded 256-bit bitset");
+    fn no_two_nodes_overlap() {
+        for i in 0..NODES.len() {
+            for j in (i + 1)..NODES.len() {
+                let (a, b) = (&NODES[i], &NODES[j]);
+                let d = ((a.x - b.x).powi(2) + (a.y - b.y).powi(2)).sqrt();
+                let want = (node_size(a) + node_size(b)) * 0.5 + NODE_GAP - 1.0;
+                assert!(d >= want, "{} and {} overlap ({d:.1} < {want:.1})", a.name, b.name);
+            }
+        }
+        assert!(NODES.iter().all(|n| (0.0..=TREE_SIZE).contains(&n.x) && (0.0..=TREE_SIZE).contains(&n.y)));
+    }
+
+    #[test]
+    fn tree_has_340_plus_connected_nodes_within_bitset() {
+        assert!(NODES.len() >= 340, "expected >= 340 nodes, got {}", NODES.len());
+        assert!(NODES.len() <= TREE_WORDS * 64 - 1, "exceeded the bitset");
 
         let mut seen = HashSet::new();
         let mut q = VecDeque::new();

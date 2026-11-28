@@ -146,8 +146,8 @@ fn encode(run: &Run, stash: &super::town::Stash) -> String {
         format!("gold\t{}", run.gold),
         format!("points\t{}", run.points),
         format!(
-            "tree\t{}\t{}\t{}\t{}",
-            run.tree[0], run.tree[1], run.tree[2], run.tree[3]
+            "tree\t{}",
+            run.tree.iter().map(|w| w.to_string()).collect::<Vec<_>>().join("\t")
         ),
         format!("tier\t{}", run.tier),
         format!("orbs\t{}\t{}\t{}", run.orbs[0], run.orbs[1], run.orbs[2]),
@@ -220,7 +220,7 @@ fn decode_into(text: &str, run: &mut Run, stash: &mut super::town::Stash) -> boo
                 }
             }
             "tree" => {
-                for (i, w) in rest.split('\t').take(4).enumerate() {
+                for (i, w) in rest.split('\t').take(super::tree::TREE_WORDS).enumerate() {
                     run.tree[i] = w.parse().unwrap_or(0);
                 }
             }
@@ -327,7 +327,7 @@ mod tests {
         run.tier = 4;
         run.orbs = [2, 0, 5];
         run.skill_xp.insert(data::ABILITIES[0].key, 77.5);
-        run.tree = [0b1011, 0, 7, 1 << 40];
+        run.tree = [0b1011, 0, 7, 1 << 40, 0, 1 << 5, 0, 0];
         run.inv.gear[0] = Some(roll_gear_for_level(&mut rng, 9, Slot::Weapon, 0, Rarity::Epic));
         run.inv.gear[5] = Some(roll_unique(&mut rng, 9));
         run.inv.skills[0] = Some(Item::skill(data::ABILITIES[0].key, 3));

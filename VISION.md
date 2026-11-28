@@ -298,7 +298,7 @@ Clicking a zone travels there (loading screen) and drops you in that zone's hub;
 Portal then starts its road. Unlocking: a zone unlocks when you first select it from the title
 screen or when the previous zone's boss falls.
 
-### 8.6 Town Portal: Return Where You Left  **[designed]**
+### 8.6 Town Portal: Return Where You Left  **[shipped]** (`town.rs`)
 
 **Why.** Recall (`T`) or death sends you to town; walking the whole road again to get back is a chore.
 Diablo's town portal is the standard: go home, sell, come back to the exact spot.
@@ -309,7 +309,15 @@ Diablo's town portal is the standard: go home, sell, come back to the exact spot
 - In town, the portal's waypoint menu shows **"Return to <zone> (T3) — 640 yd in"**; taking it puts
   you back at that point with the packs you cleared still cleared.
 - The return point is consumed on use, replaced on the next recall/death, and cleared when the boss
-  falls. It is saved with the character.
+  falls.
+
+**As built.** The road never despawned its groups on recall, so the return point is only
+`Run::return_point` (a position): `recall_to_town` stores it (recall and death share that path, so a
+death stores the body's spot), and the Map Portal's prompt turns into *"Return to where you left
+Elwynn Forest (Tier 3)"*; entering puts the hero there with a banner giving the distance from the
+road start. It is not saved across sessions on purpose: a fresh session re-plans the road, so the
+old spot would point at a road whose groups were never cleared. The portal menu (§8.5) will list
+it as its own row.
 
 ### 8.7 World Map (`M`)  **[designed]**
 
@@ -352,7 +360,7 @@ craft the missing suffix.
 - **Gamble** by slot: pay to roll a hidden item of a chosen slot; 2% chance of a unique.
 - **Sell junk** in one click (all Normal/Magic in the bag), with a confirmation line showing the total.
 
-### 8.10 Passive Tree 2.0  **[designed]**
+### 8.10 Passive Tree 2.0  **[building]** (overlap fix and cluster ring shipped)
 
 **Problems today.** Some nodes overlap (positions computed on rings collide), and ~180 nodes is small
 for PoE-style planning.
@@ -364,3 +372,15 @@ for PoE-style planning.
   PoE's "cluster" look), and every keystone sits at the end of a long branch.
 - Masteries per wing (a pick-one node offering one of three effects).
 - The screen keeps pan and zoom; a search box highlights matching nodes.
+
+**As built (first half).** `tree::relax` pushes apart any two nodes closer than their radii plus
+14 px (the Origin stays put), and the test `no_two_nodes_overlap` holds every pair to it. The canvas
+grew to 1800 px and the allocation mask to 512 bits (`TREE_WORDS = 8`; old 4-word saves still load).
+An outer ring of **21 cluster wheels** was appended *after* the original nodes, so every saved
+allocation keeps its index: per wing five themed wheels (Strength: Bloodthirst, Unstoppable Charge,
+Skullsplitter, Shieldwall, Rend and Tear; Agility: Eagle Eye, Quickdraw, Ambush, Wind Walker,
+Hundred Cuts; Intelligence: Living Bomb, Shatter, Shadow Weaving, Divine Fury, Moonkin Form), each a
+path node from the wing's rim, a ring of six minors (the theme stat at a third of the notable's value,
+alternating with the wing's attribute) and the notable in the middle; and two hybrid wheels on each
+bridge (Bladestorm, Rampage, Arcane Archer, Trueshot Aura, Crusader Strike, Seal of Command). The
+tree went from 181 to 349 nodes. Still to do: masteries and the search box.

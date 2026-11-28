@@ -437,7 +437,7 @@ pub(super) struct Run {
     /// Worn gear, slotted skills and the bag.
     inv: items::Inventory,
     /// Passive tree nodes taken (256-bit bitset for the 180+ node tree).
-    pub tree: [u64; 4],
+    pub tree: [u64; tree::TREE_WORDS],
     /// Passive points not yet spent.
     pub points: u32,
     /// Currently selected active skill slot (`0..MAX_ABILITIES`) for viewing/socketing Support Gems.
@@ -487,6 +487,9 @@ pub(super) struct Run {
     pub road_seeded: bool,
     /// Local mod: true once the current road tier's Boss is slain (opens Exit Portal).
     pub road_boss_slain: bool,
+    /// Local mod (VISION 8.6): where the hero left the road (recall or death); the Map Portal
+    /// returns there once, with the cleared groups still cleared.
+    pub return_point: Option<Vec3>,
 }
 
 impl Default for Run {
@@ -500,7 +503,7 @@ impl Default for Run {
             trigger_events: 0,
             gold: 150,
             inv: items::Inventory::default(),
-            tree: [0; 4],
+            tree: [0; tree::TREE_WORDS],
             points: 0,
             selected_skill: 0,
             level: 1,
@@ -534,6 +537,7 @@ impl Default for Run {
             area: AreaMode::Town,
             tier: 1,
             road_seeded: false,
+            return_point: None,
             road_boss_slain: false,
         }
     }

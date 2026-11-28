@@ -286,6 +286,11 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     (±9 yd), 4-8 strong, every 6th a blob of 10-14 frail monsters, every 15th elite, breathers
     after every 12. Balance after this is untested in game.
 
+43. **Return where you left** (`town.rs`, VISION 8.6): recall and death store `Run::return_point`;
+    the Map Portal takes the hero back there once (groups stay cleared). Not saved across sessions.
+44. **Passive tree 2.0, first half** (`tree.rs`, VISION 8.10): overlap relaxation with a test, 1800 px
+    canvas, 512-bit mask (`TREE_WORDS`), 21 PoE-style cluster wheels appended (181 -> 349 nodes).
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.

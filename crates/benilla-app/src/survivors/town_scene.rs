@@ -11,12 +11,12 @@ use super::{wardrobe, Run};
 
 /// Interactive station offsets `(dx, dy)` in WoW yards around `town_center` (`[-8925, -122, 82]`),
 /// shared with unit tests to guarantee clear hero spawn radius and comfortable spacing.
-const PORTAL_OFF: (f32, f32) = (1.5, -9.8);
-const MERCHANT_OFF: (f32, f32) = (7.4, 1.8);
-const STASH_OFF: (f32, f32) = (4.8, 8.4);
-const GEM_VENDOR_OFF: (f32, f32) = (0.6, 6.4);
-const SMITH_OFF: (f32, f32) = (-4.8, -5.6);
-const TRAINER_OFF: (f32, f32) = (-2.2, 10.2);
+const PORTAL_OFF: (f32, f32) = (2.2, -9.2);
+const MERCHANT_OFF: (f32, f32) = (7.2, 0.2);
+const STASH_OFF: (f32, f32) = (5.0, 9.6);
+const GEM_VENDOR_OFF: (f32, f32) = (0.4, 6.4);
+const SMITH_OFF: (f32, f32) = (-5.0, -5.6);
+const TRAINER_OFF: (f32, f32) = (-2.4, 9.6);
 
 /// Spawn a warm, lived-in medieval camp around Northshire Courtyard:
 /// open cobbled center at `(0, 0)`, flanked by an east Arcane Portal approach, SE Forge,
@@ -35,9 +35,9 @@ pub(super) fn spawn_natural_town(
     let town_pt = |dx: f32, dy: f32| wow_to_bevy([tw[0] + dx, tw[1] + dy, ty]);
     let at = |dx: f32, dy: f32| ground_at(collision, world, town_pt(dx, dy), ty);
 
-    // 1. East Portal Approach: glowing Arcane Portal facing camp, flanked by fires, signpost & crates
+    // 1. East Portal Approach: glowing Arcane Portal angled cleanly toward camp & camera
     let portal_pos = at(PORTAL_OFF.0, PORTAL_OFF.1);
-    let portal = units::spawn_prop(commands, run.guid(), 1167, 0.17, portal_pos, 1.35);
+    let portal = units::spawn_prop(commands, run.guid(), 1167, 0.17, portal_pos, 0.78);
     commands.entity(portal).insert((
         TownEntity,
         NoCollider,
@@ -175,7 +175,7 @@ pub(super) fn spawn_natural_town(
             sheath: 0,
             npc_flags: 128,
             unit_flags: 0,
-            visible_items: &l_equip,
+            visible_items: &g_equip,
             run_entity: false,
         },
         trainer_pos,
@@ -192,70 +192,70 @@ pub(super) fn spawn_natural_town(
     // 3. Natural Medieval Camp Scenery Props `(display, dx, dy, scale, yaw)`
     let props: &[(u32, f32, f32, f32, f32)] = &[
         // -- Portal Approach & Supply Piles --
-        (192, 4.2, -8.2, 0.85, 0.0),    // campfire N of portal
-        (192, -1.2, -10.8, 0.85, 0.0),  // campfire S of portal
-        (150, 5.0, -5.8, 1.0, -0.7),    // signpost
-        (31, 4.4, -10.6, 1.0, 0.4),     // crate N
-        (113, 3.8, -11.5, 0.9, 1.1),    // small crate N
-        (252, -2.5, -10.6, 0.95, 0.3),  // grain sack by portal
-        (31, -2.6, -12.0, 1.0, -0.5),   // supply crate S
-        (2890, -1.8, -12.8, 0.9, 0.2),  // sack S
-        (5511, 2.8, -11.6, 0.9, 1.4),   // loot sack
+        (192, 4.8, -7.6, 0.85, 0.0),    // campfire N of portal
+        (192, -0.8, -10.2, 0.85, 0.0),  // campfire S of portal
+        (150, 5.2, -5.0, 1.0, -0.7),    // signpost
+        (31, 4.8, -10.2, 0.95, 0.4),    // crate N
+        (113, 4.2, -11.2, 0.85, 1.1),   // small crate N
+        (252, -2.2, -10.2, 0.90, 0.3),  // grain sack by portal
+        (31, -2.4, -11.6, 0.95, -0.5),  // supply crate S
+        (2890, -1.5, -12.4, 0.85, 0.2), // sack S
+        (5511, 3.2, -11.2, 0.85, 1.4),  // loot sack
         // -- South-East Blacksmith Forge --
-        (355, -6.4, -8.0, 0.85, 1.1),   // BlacksmithForge
-        (166, -4.4, -4.1, 0.90, 0.4),   // Anvil
-        (32, -6.6, -5.6, 0.95, 0.0),    // Quench barrel
-        (199, -7.2, -7.2, 0.95, 0.5),   // Firewood pile
+        (355, -6.6, -8.2, 0.85, 1.1),   // BlacksmithForge
+        (166, -4.4, -4.1, 0.88, 0.4),   // Anvil
+        (32, -6.8, -5.8, 0.90, 0.0),    // Quench barrel
+        (199, -7.4, -7.4, 0.90, 0.5),   // Firewood pile
         // -- North Quartermaster Stall --
-        (6738, 9.4, 1.8, 0.62, 0.05),   // Market Pavilion canopy
-        (31, 7.6, -0.3, 0.95, 0.2),     // Crate
-        (347, 7.8, 3.8, 0.95, -0.3),    // Grain crate
-        (32, 9.0, 4.1, 0.95, 0.0),      // Barrel
-        (252, 6.6, 3.4, 0.90, 0.7),     // Grain sacks
+        (6738, 9.2, 0.2, 0.58, 0.02),   // Market Pavilion canopy
+        (31, 7.6, -1.8, 0.90, 0.2),     // Crate
+        (347, 7.8, 2.2, 0.90, -0.3),    // Grain crate
+        (32, 9.0, 2.6, 0.90, 0.0),      // Barrel
+        (252, 6.8, 2.0, 0.85, 0.7),     // Grain sacks
         // -- North-West Camp Tent, Wagon & Stash --
-        (6738, 7.2, 10.2, 0.68, 0.55),  // Camp Pavilion tent
-        (3678, 9.8, 6.6, 0.85, 0.60),   // Supply Wagon
-        (113, 5.4, 10.2, 0.95, 0.3),    // Camp crate
-        (288, 6.8, 12.2, 0.95, 0.0),    // Barrel
-        (2890, 4.2, 9.8, 0.90, -0.4),   // Sack by stash
+        (6738, 6.8, 11.4, 0.62, 0.55),  // Camp Pavilion tent
+        (3678, 11.2, 6.6, 0.78, 0.48),  // Supply Wagon parked cleanly behind tents
+        (113, 5.4, 11.2, 0.90, 0.3),    // Camp crate
+        (288, 6.6, 13.4, 0.90, 0.0),    // Barrel
+        (2890, 4.2, 10.6, 0.85, -0.4),  // Sack by stash
         // -- West Fenced Training Yard --
-        (6151, 2.8, 13.0, 0.95, 1.25),  // ElwynnWoodFence01 (north curve)
-        (6151, -0.8, 13.8, 0.95, 1.57), // ElwynnWoodFence01 (mid)
-        (6151, -4.4, 13.2, 0.95, 1.85), // ElwynnWoodFence01 (south curve)
-        (232, -1.0, 12.6, 0.92, -1.5),  // Archery target 1
-        (232, -3.6, 12.0, 0.92, -1.4),  // Archery target 2
-        (518, 1.2, 11.4, 0.95, -1.6),   // Wooden combat dummy
-        (251, -4.6, 11.2, 0.85, 0.4),   // Haystack S
-        (251, 2.6, 12.0, 0.82, 1.1),    // Haystack N
-        (130, -0.2, 9.4, 0.95, -1.55),  // Weapon rack
-        (6708, -1.8, 9.2, 0.95, 0.3),   // Alliance sword crate
+        (6151, 1.8, 14.6, 0.90, 1.25),  // ElwynnWoodFence01 (north curve)
+        (6151, -1.8, 15.0, 0.90, 1.57), // ElwynnWoodFence01 (mid)
+        (6151, -5.2, 14.2, 0.90, 1.85), // ElwynnWoodFence01 (south curve)
+        (232, -1.2, 13.2, 0.50, -1.5),  // Archery target 1 (waist/shoulder height)
+        (232, -3.8, 12.6, 0.50, -1.4),  // Archery target 2
+        (518, 1.0, 12.0, 0.92, -1.6),   // Wooden combat dummy
+        (251, -4.8, 11.8, 0.82, 0.4),   // Haystack S
+        (251, 2.4, 12.6, 0.80, 1.1),    // Haystack N
+        (130, -0.2, 9.8, 0.90, -1.55),  // Weapon rack
+        (6708, -1.8, 9.8, 0.88, 0.3),   // Alliance sword crate
         // -- South-West Cooking Cauldron & Campfire --
-        (192, -6.8, 5.8, 1.0, 0.0),     // Cooking campfire
-        (216, -6.8, 5.8, 1.15, 0.2),    // Iron Cauldron over fire
-        (199, -8.1, 5.4, 0.95, 0.8),    // Firewood pile
-        (32, -6.0, 7.6, 0.95, 0.0),     // Provision barrel
-        (6036, -7.8, 7.2, 0.95, 0.4),   // Inn barrel
-        (31, -8.0, 4.0, 0.95, -0.3),    // Crate
-        (252, -5.6, 4.4, 0.90, 0.5),    // Grain sack
-        (5511, -7.4, 8.2, 0.90, 1.0),   // Spice sack
+        (192, -6.8, 5.8, 0.95, 0.0),    // Cooking campfire
+        (216, -6.8, 5.8, 1.10, 0.2),    // Iron Cauldron over fire
+        (199, -8.1, 5.4, 0.90, 0.8),    // Firewood pile
+        (32, -6.0, 7.6, 0.90, 0.0),     // Provision barrel
+        (6036, -7.8, 7.2, 0.90, 0.4),   // Inn barrel
+        (31, -8.0, 4.0, 0.90, -0.3),    // Crate
+        (252, -5.6, 4.4, 0.85, 0.5),    // Grain sack
+        (5511, -7.4, 8.2, 0.85, 1.0),   // Spice sack
         // -- Central Tavern Tables, Benches & Arcane Nook --
-        (221, 2.4, 3.6, 0.92, 0.15),    // Tavern Table 1
-        (603, 3.6, 3.6, 0.92, 0.15),    // Bench 1N
-        (603, 1.2, 3.6, 0.92, 0.15),    // Bench 1S
-        (319, 3.4, 5.1, 0.90, 0.4),     // Beer keg
-        (3091, 2.2, 3.3, 1.10, 0.0),    // Mug
-        (221, -2.8, 0.6, 0.92, -0.25),  // Tavern Table 2
-        (603, -2.8, 1.9, 0.92, 1.32),   // Bench 2W
-        (603, -2.8, -0.7, 0.92, 1.32),  // Bench 2E
-        (6036, -4.1, -0.8, 0.90, 0.2),  // Barrel
-        (43, 1.6, 7.4, 0.90, 0.5),      // Tall book stack near Lyra
-        (558, -0.4, 7.0, 1.0, -0.4),    // Open blue tome
-        (194, -0.6, 5.2, 0.78, 0.0),    // Arcane brazier
+        (221, 2.8, 3.8, 0.68, 0.15),    // Tavern Table 1 (natural human scale)
+        (603, 3.8, 3.8, 0.68, 0.15),    // Bench 1N
+        (603, 1.8, 3.8, 0.68, 0.15),    // Bench 1S
+        (319, 3.8, 5.2, 0.85, 0.4),     // Beer keg
+        (3091, 2.7, 3.6, 1.05, 0.0),    // Mug
+        (221, -3.2, -0.2, 0.68, -0.25), // Tavern Table 2
+        (603, -3.2, 0.9, 0.68, 1.32),   // Bench 2W
+        (603, -3.2, -1.3, 0.68, 1.32),  // Bench 2E
+        (6036, -4.4, -1.4, 0.85, 0.2),  // Barrel
+        (43, 1.6, 7.4, 0.85, 0.5),      // Tall book stack near Lyra
+        (558, -0.4, 7.0, 0.95, -0.4),   // Open blue tome
+        (194, -0.6, 5.2, 0.72, 0.0),    // Arcane brazier
         // -- Warm Elwynn Lantern Posts framing the camp --
         (5671, 4.4, -3.8, 0.90, -0.5),
-        (5671, 3.2, 12.2, 0.90, 1.5),
+        (5671, 3.0, 13.0, 0.90, 1.5),
         (5671, -7.2, 2.2, 0.90, 0.2),
-        (5671, -2.6, -12.0, 0.90, -2.2),
+        (5671, -2.4, -11.6, 0.90, -2.2),
     ];
     for &(display, dx, dy, scale, yaw) in props {
         let p = at(dx, dy);
@@ -278,8 +278,8 @@ pub(super) fn spawn_natural_town(
             display: 49,
             bytes0: 1 | (1 << 8),
             pbytes: 1 | (1 << 8) | (3 << 16) | (2 << 24),
-            pos: (3.4, -6.4),
-            face: (1.5, -9.8),
+            pos: (3.8, -5.8),
+            face: (PORTAL_OFF.0, PORTAL_OFF.1),
             equip: &g_equip,
         },
         // Outfitter standing by the NW Camp Tent
@@ -287,7 +287,7 @@ pub(super) fn spawn_natural_town(
             display: 50,
             bytes0: 1 | (3 << 8) | (1 << 16),
             pbytes: 2 | (2 << 8) | (1 << 16) | (1 << 24),
-            pos: (5.9, 10.0),
+            pos: (5.8, 11.2),
             face: (0.0, 0.0),
             equip: &t_equip,
         },
@@ -296,7 +296,7 @@ pub(super) fn spawn_natural_town(
             display: 50,
             bytes0: 1 | (5 << 8) | (1 << 16),
             pbytes: 0 | (1 << 8) | (5 << 16) | (3 << 24),
-            pos: (-5.9, 4.7),
+            pos: (-5.8, 4.6),
             face: (-6.8, 5.8),
             equip: &l_equip,
         },
@@ -305,8 +305,8 @@ pub(super) fn spawn_natural_town(
             display: 49,
             bytes0: 1 | (4 << 8),
             pbytes: 2 | (0 << 8) | (2 << 16) | (4 << 24),
-            pos: (-3.9, 1.6),
-            face: (-2.8, 0.6),
+            pos: (-4.4, 0.8),
+            face: (-3.2, -0.2),
             equip: &t_equip,
         },
         // Tavern Patron 2 across Table 2
@@ -314,8 +314,8 @@ pub(super) fn spawn_natural_town(
             display: 50,
             bytes0: 1 | (8 << 8) | (1 << 16),
             pbytes: 1 | (2 << 8) | (4 << 16) | (2 << 24),
-            pos: (-1.7, -0.4),
-            face: (-2.8, 0.6),
+            pos: (-2.0, -1.6),
+            face: (-3.2, -0.2),
             equip: &l_equip,
         },
         // Dwarf traveler warming by the South Portal fire
@@ -323,8 +323,8 @@ pub(super) fn spawn_natural_town(
             display: 53,
             bytes0: 3 | (1 << 8),
             pbytes: 0 | (2 << 8) | (1 << 16) | (5 << 24),
-            pos: (-2.0, -9.2),
-            face: (-1.2, -10.8),
+            pos: (-1.6, -8.8),
+            face: (-0.8, -10.2),
             equip: &m_equip,
         },
     ];

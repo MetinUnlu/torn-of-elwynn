@@ -1257,7 +1257,8 @@ pub(super) fn keys(
         | Phase::Merchant
         | Phase::GemVendor
         | Phase::Stash
-        | Phase::Forge => {}
+        | Phase::Forge
+        | Phase::Waypoint => {}
         Phase::GameOver => {
             if keys.just_pressed(KeyCode::Enter) {
                 next.set(Phase::Menu);

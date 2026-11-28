@@ -29,6 +29,7 @@ mod town_scene;
 mod tree;
 mod units;
 mod wardrobe;
+mod waypoint;
 
 use benilla_world::schedule::WorldStage;
 use bevy::prelude::*;
@@ -178,6 +179,21 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(OnEnter(Phase::GemVendor), pause)
             .add_systems(OnEnter(Phase::Stash), pause)
             .add_systems(OnEnter(Phase::Forge), pause)
+            .add_systems(OnEnter(Phase::Waypoint), pause)
+            .init_resource::<waypoint::ZoneList>()
+            .add_systems(Startup, waypoint::setup_waypoints)
+            .add_systems(
+                Update,
+                (
+                    waypoint::find_zones,
+                    waypoint::waypoint_clicks,
+                    waypoint::waypoint_hover,
+                    waypoint::build_waypoints,
+                )
+                    .chain()
+                    .after(town::shop_keys)
+                    .before(hud::fill_icons),
+            )
             // Local mod: the character is saved per class and continues next session.
             .init_resource::<save::SaveState>()
             .add_systems(Update, save::autosave.after(hud::keys))
@@ -292,6 +308,8 @@ pub(super) enum Phase {
     Stash,
     /// Local mod: Smith Argus's forge (`E`), the run paused.
     Forge,
+    /// Local mod: the Map Portal's waypoint screen (`E`), the run paused.
+    Waypoint,
 }
 
 /// Local mod: whether the hero is in the safe Town Sanctuary or pushing a linear Road Tier.
@@ -490,6 +508,8 @@ pub(super) struct Run {
     /// Local mod (VISION 8.6): where the hero left the road (recall or death); the Map Portal
     /// returns there once, with the cleared groups still cleared.
     pub return_point: Option<Vec3>,
+    /// Local mod (VISION 8.9): arrivals in town; the merchant restocks on each one.
+    pub town_visits: u32,
 }
 
 impl Default for Run {
@@ -538,6 +558,7 @@ impl Default for Run {
             tier: 1,
             road_seeded: false,
             return_point: None,
+            town_visits: 0,
             road_boss_slain: false,
         }
     }

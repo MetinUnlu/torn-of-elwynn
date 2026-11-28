@@ -135,7 +135,7 @@ fn set(sel: &mut Selection, all: &[Vec<(u32, u8, u8)>], class: usize, look: usiz
 
 /// Local mod: whether this zone's centre ADT tile exists in the active MPQ chain. Keeps the menu
 /// from listing zones that hang on the loading screen under a trimmed `Data` folder.
-fn zone_available(assets: &benilla_assets::WorldAssets, map: &data::MapDef) -> bool {
+pub(super) fn zone_available(assets: &benilla_assets::WorldAssets, map: &data::MapDef) -> bool {
     let dir = match map.map {
         0 => "Azeroth",
         1 => "Kalimdor",

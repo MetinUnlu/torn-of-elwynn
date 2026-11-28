@@ -22,7 +22,11 @@ pub(super) const ROAD_HALF_WIDTH: f32 = 34.0;
 /// Number of shared stash slots.
 pub(super) const STASH_SLOTS: usize = 36;
 /// Number of merchant items stocked per tier/restock.
-const MERCHANT_SLOTS: usize = 8;
+const MERCHANT_SLOTS: usize = 9;
+/// Local mod (VISION 8.9): how many recent sales Marcus keeps for buyback.
+const BUYBACK_SLOTS: usize = 6;
+/// The featured piece costs this many times its value-based price.
+const FEATURED_PREMIUM: u32 = 2;
 const RESTOCK_COST: u32 = 50;
 const GAMBLE_COST: u32 = 75;
 
@@ -107,6 +111,22 @@ pub(super) struct MerchantStock {
     pub items: Vec<Option<Item>>,
     pub stock_tier: u32,
     pub version: u32,
+    /// Local mod (VISION 8.9): the town visit this stock was unpacked on, the featured ware's
+    /// index, and the last sales (newest first) with what they sold for.
+    pub stock_visit: u32,
+    pub featured: Option<usize>,
+    pub buyback: Vec<(Item, u32)>,
+}
+
+/// Local mod (VISION 8.9): the item level of the merchant's wares: the road tier's or the hero's
+/// level, whichever is higher, so the shop keeps up with a hero who levels on one tier.
+pub(super) fn shop_ilvl(tier: u32, level: u32) -> u32 {
+    (tier.max(1) * 2).saturating_sub(1).max(level).max(1)
+}
+
+/// Junk for "Sell junk": white and green gear (never skills, gems or uniques).
+pub(super) fn is_junk(it: &Item) -> bool {
+    matches!(it.kind, ItemKind::Gear(_)) && matches!(it.rarity, Rarity::Common | Rarity::Uncommon)
 }
 
 pub(super) fn item_price(it: &Item) -> u32 {
@@ -114,9 +134,29 @@ pub(super) fn item_price(it: &Item) -> u32 {
 }
 
 impl MerchantStock {
-    pub(super) fn refresh(&mut self, rng: &mut Rng, tier: u32, class_pool: &[&'static str]) {
+    /// The price of ware `i`: the featured piece carries a premium.
+    pub(super) fn price(&self, i: usize, it: &Item) -> u32 {
+        item_price(it) * if self.featured == Some(i) { FEATURED_PREMIUM } else { 1 }
+    }
+
+    /// Remember a sale for buyback (newest first).
+    pub(super) fn remember_sale(&mut self, it: Item, gold: u32) {
+        self.buyback.insert(0, (it, gold));
+        self.buyback.truncate(BUYBACK_SLOTS);
+        self.version += 1;
+    }
+
+    /// Unpack fresh wares: six pieces (at least one Rare), a featured Epic a few item levels
+    /// above the hero at a premium, and two skills.
+    pub(super) fn refresh_for(
+        &mut self,
+        rng: &mut Rng,
+        tier: u32,
+        level: u32,
+        class_pool: &[&'static str],
+    ) {
         self.items.clear();
-        let ilvl = (tier.max(1) * 2).saturating_sub(1).max(1);
+        let ilvl = shop_ilvl(tier, level);
         for &slot in &Slot::ALL {
             let base_idx = rng.index(slot.bases().len());
             let r = rng.f32();
@@ -135,6 +175,23 @@ impl MerchantStock {
                 rarity,
             )));
         }
+        // Local mod (VISION 8.9): one Rare is guaranteed, so a visit is never all greens.
+        let has_rare = self
+            .items
+            .iter()
+            .flatten()
+            .any(|it| matches!(it.rarity, Rarity::Rare | Rarity::Epic | Rarity::Legendary));
+        if !has_rare && !self.items.is_empty() {
+            let k = rng.index(self.items.len());
+            let slot = Slot::ALL[k % Slot::ALL.len()];
+            let base = rng.index(slot.bases().len());
+            self.items[k] = Some(items::roll_gear_for_level(rng, ilvl, slot, base, Rarity::Rare));
+        }
+        // The featured piece: an Epic a little above the hero, worth the premium.
+        let slot = Slot::ALL[rng.index(Slot::ALL.len())];
+        let base = rng.index(slot.bases().len());
+        self.items.push(Some(items::roll_gear_for_level(rng, ilvl + 3, slot, base, Rarity::Epic)));
+        self.featured = Some(self.items.len() - 1);
         let mut picked_skills: Vec<&'static str> = Vec::new();
         for _ in 0..2 {
             let avail: Vec<&'static str> = class_pool
@@ -155,9 +212,11 @@ impl MerchantStock {
         self.version += 1;
     }
 
-    pub(super) fn ensure_stocked(&mut self, rng: &mut Rng, tier: u32, class_pool: &[&'static str]) {
-        if self.items.is_empty() || self.stock_tier != tier {
-            self.refresh(rng, tier, class_pool);
+    /// Restock on every arrival in town (VISION 8.9) and on a new tier.
+    pub(super) fn ensure_stocked(&mut self, rng: &mut Rng, run: &Run) {
+        if self.items.is_empty() || self.stock_tier != run.tier || self.stock_visit != run.town_visits {
+            self.refresh_for(rng, run.tier, run.level, run.class.pool);
+            self.stock_visit = run.town_visits;
         }
     }
 }
@@ -302,6 +361,7 @@ pub(super) fn recall_to_town(
     let tpos = town_pos(stage, layouts);
     teleport_hero(tf, hm, tpos, world, collision);
     run.area = AreaMode::Town;
+    run.town_visits += 1;
     run.hp = run.stats().max_hp;
     run.dead_t = None;
     run.banner = Some(("Returned to Town Sanctuary".into(), 2.5));
@@ -401,20 +461,8 @@ pub(super) fn activate_interactable(
 ) {
     let stage = selection.stage.min(data::MAPS.len() - 1);
     match kind {
-        InteractKind::MapPortal => {
-            if run.road_boss_slain {
-                run.return_point = None;
-                run.tier += 1;
-                run.road_boss_slain = false;
-                run.road_seeded = false;
-                spawner.clear_camps();
-                for &e in road_entities {
-                    commands.entity(e).despawn();
-                }
-                merchant.refresh(rng, run.tier, run.class.pool);
-            }
-            enter_road(run, stage, layouts, tf, hm, world, collision);
-        }
+        // Local mod (VISION 8.5): the Map Portal opens the waypoint screen.
+        InteractKind::MapPortal => next.set(Phase::Waypoint),
         InteractKind::ExitPortal => {
             run.return_point = None;
             run.tier += 1;
@@ -424,11 +472,11 @@ pub(super) fn activate_interactable(
             for &e in road_entities {
                 commands.entity(e).despawn();
             }
-            merchant.refresh(rng, run.tier, run.class.pool);
+            merchant.refresh_for(rng, run.tier, run.level, run.class.pool);
             enter_road(run, stage, layouts, tf, hm, world, collision);
         }
         InteractKind::Merchant => {
-            merchant.ensure_stocked(rng, run.tier, run.class.pool);
+            merchant.ensure_stocked(rng, run);
             next.set(Phase::Merchant);
         }
         InteractKind::GemVendor => {
@@ -440,6 +488,53 @@ pub(super) fn activate_interactable(
         InteractKind::Smith => next.set(Phase::Forge),
         InteractKind::Trainer => respec(run),
     }
+}
+
+/// Local mod: once the road's boss has fallen, the next road is a fresh tier: forget the old
+/// road's monsters, drops and return point, and restock the merchant.
+pub(super) fn advance_tier_if_done(
+    commands: &mut Commands,
+    run: &mut Run,
+    rng: &mut Rng,
+    merchant: &mut MerchantStock,
+    spawner: &mut super::enemies::Spawner,
+    road_entities: &[Entity],
+) {
+    if !run.road_boss_slain {
+        return;
+    }
+    run.return_point = None;
+    run.tier += 1;
+    run.road_boss_slain = false;
+    run.road_seeded = false;
+    spawner.clear_camps();
+    for &e in road_entities {
+        commands.entity(e).despawn();
+    }
+    merchant.refresh_for(rng, run.tier, run.level, run.class.pool);
+}
+
+/// Local mod (VISION 8.9): a hidden piece for `slot`: 2% a unique of that slot, else Epic 8%,
+/// Rare 30%, Uncommon the rest.
+pub(super) fn gamble(rng: &mut Rng, slot: Slot, ilvl: u32) -> Item {
+    let r = rng.f32();
+    if r < 0.02 {
+        for _ in 0..40 {
+            let u = items::roll_unique(rng, ilvl);
+            if u.kind == ItemKind::Gear(slot) {
+                return u;
+            }
+        }
+    }
+    let rarity = if r < 0.10 {
+        Rarity::Epic
+    } else if r < 0.40 {
+        Rarity::Rare
+    } else {
+        Rarity::Uncommon
+    };
+    let base = rng.index(slot.bases().len());
+    items::roll_gear_for_level(rng, ilvl, slot, base, rarity)
 }
 
 /// Local mod: Brother Sammuel's price to forget every passive.
@@ -512,15 +607,10 @@ pub(super) fn update_interactables(
     nearby.0 = closest.map(|ia| {
         let prompt = match ia.kind {
             InteractKind::MapPortal => {
-                let tier = if run.road_boss_slain {
-                    run.tier + 1
-                } else {
-                    run.tier
-                };
                 if run.return_point.is_some() && !run.road_boss_slain && run.road_seeded {
-                    format!("[E] Return to where you left {} (Tier {tier})", data::MAPS[stage].name)
+                    "[E] Map Portal: waypoints (return to where you left)".to_string()
                 } else {
-                    format!("[E] Enter {} (Tier {tier})", data::MAPS[stage].name)
+                    "[E] Map Portal: waypoints".to_string()
                 }
             }
             InteractKind::ExitPortal => {
@@ -605,7 +695,9 @@ pub(super) enum MerchantAction {
     Buy(usize),
     SellBag(usize),
     Restock,
-    Gamble,
+    /// Local mod (VISION 8.9): gamble a hidden piece for one slot.
+    GambleSlot(usize),
+    BuyBack(usize),
     SellCommons,
     FullHeal,
     Close,
@@ -664,7 +756,7 @@ pub(super) fn shop_keys(
 ) {
     if matches!(
         phase.get(),
-        Phase::Merchant | Phase::GemVendor | Phase::Stash | Phase::Forge
+        Phase::Merchant | Phase::GemVendor | Phase::Stash | Phase::Forge | Phase::Waypoint
     ) && (keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::KeyE))
     {
         next.set(Phase::Playing);
@@ -718,7 +810,7 @@ pub(super) fn merchant_clicks(
     let msg: Option<String> = match action {
         MerchantAction::Buy(i) if is_left => {
             if let Some(Some(it)) = merchant.items.get(i).cloned() {
-                let price = item_price(&it);
+                let price = merchant.price(i, &it);
                 if run.gold < price {
                     Some(format!("Need {price} gold"))
                 } else {
@@ -741,68 +833,74 @@ pub(super) fn merchant_clicks(
                 None
             }
         }
-        MerchantAction::SellBag(i) => run.sell(i).map(|g| format!("Sold for {g} gold")),
-        MerchantAction::Restock if is_left => {
-            if run.gold < RESTOCK_COST {
-                Some(format!("Need {RESTOCK_COST} gold to restock"))
-            } else {
-                run.gold -= RESTOCK_COST;
-                merchant.refresh(&mut rng, run.tier, run.class.pool);
-                Some("Quartermaster unpacked fresh wares!".into())
-            }
+        MerchantAction::SellBag(i) => {
+            let it = run.inv.bag.get(i).cloned().flatten();
+            run.sell(i).map(|g| {
+                if let Some(it) = it {
+                    merchant.remember_sale(it, g);
+                }
+                format!("Sold for {g} gold (buyback keeps the last {BUYBACK_SLOTS})")
+            })
         }
-        MerchantAction::Gamble if is_left => {
+        MerchantAction::BuyBack(k) if is_left => match merchant.buyback.get(k).cloned() {
+            None => None,
+            Some((_, price)) if run.gold < price => Some(format!("Need {price} gold")),
+            Some((it, price)) => match run.take(it) {
+                items::Taken::Full => Some("Bag is full!".into()),
+                _ => {
+                    run.gold -= price;
+                    merchant.buyback.remove(k);
+                    merchant.version += 1;
+                    Some(format!("Bought back for {price} gold"))
+                }
+            },
+        },
+        MerchantAction::GambleSlot(s) if is_left => {
             if run.gold < GAMBLE_COST {
                 Some(format!("Need {GAMBLE_COST} gold to gamble"))
             } else if run.inv.bag_full() {
                 Some("Your bag is full!".into())
             } else {
                 run.gold -= GAMBLE_COST;
-                let slot = Slot::ALL[rng.index(Slot::ALL.len())];
-                let base = rng.index(slot.bases().len());
-                let r = rng.f32();
-                let rarity = if r < 0.08 {
-                    Rarity::Legendary
-                } else if r < 0.30 {
-                    Rarity::Epic
-                } else if r < 0.70 {
-                    Rarity::Rare
-                } else {
-                    Rarity::Uncommon
-                };
-                let rolled = items::roll_gear_specific(
-                    &mut rng,
-                    ((run.tier.saturating_sub(1)) as f32 * 90.0).min(800.0),
-                    slot,
-                    base,
-                    rarity,
-                );
+                let slot = Slot::ALL[s.min(Slot::ALL.len() - 1)];
+                let ilvl = shop_ilvl(run.tier, run.level);
+                let rolled = gamble(&mut rng, slot, ilvl);
                 let name = rolled.name.clone();
+                let unique = rolled.rarity == Rarity::Legendary;
                 let _ = run.take(rolled);
-                Some(format!("Mystery roll: {name}!"))
+                Some(if unique {
+                    format!("A UNIQUE! {name}!")
+                } else {
+                    format!("Gambled: {name}")
+                })
+            }
+        }
+        MerchantAction::Restock if is_left => {
+            if run.gold < RESTOCK_COST {
+                Some(format!("Need {RESTOCK_COST} gold to restock"))
+            } else {
+                run.gold -= RESTOCK_COST;
+                merchant.refresh_for(&mut rng, run.tier, run.level, run.class.pool);
+                Some("Quartermaster unpacked fresh wares!".into())
             }
         }
         MerchantAction::SellCommons if is_left => {
             let mut sold = 0u32;
             let mut total = 0u32;
             for idx in 0..BAG_SLOTS {
-                let is_common = run
-                    .inv
-                    .bag
-                    .get(idx)
-                    .and_then(|s| s.as_ref())
-                    .is_some_and(|it| it.rarity == Rarity::Common);
-                if is_common {
+                let junk = run.inv.bag.get(idx).cloned().flatten().filter(is_junk);
+                if let Some(it) = junk {
                     if let Some(g) = run.sell(idx) {
+                        merchant.remember_sale(it, g);
                         sold += 1;
                         total += g;
                     }
                 }
             }
             if sold > 0 {
-                Some(format!("Sold {sold} common items for {total} gold"))
+                Some(format!("Sold {sold} white and green pieces for {total} gold"))
             } else {
-                Some("No common items to sell".into())
+                Some("No junk to sell (white and green gear)".into())
             }
         }
         MerchantAction::FullHeal if is_left => {
@@ -966,9 +1064,13 @@ pub(super) fn build_merchant(
                     for (i, slot) in merchant.items.iter().enumerate() {
                         match slot {
                             Some(it) => {
-                                let price = item_price(it);
+                                let price = merchant.price(i, it);
                                 let can_buy = run.gold >= price;
-                                let name = items::item_name(it, spells.as_deref());
+                                let name = if merchant.featured == Some(i) {
+                                    format!("FEATURED: {}", items::item_name(it, spells.as_deref()))
+                                } else {
+                                    items::item_name(it, spells.as_deref())
+                                };
                                 col.spawn((
                                     Button,
                                     MerchantAction::Buy(i),
@@ -1032,9 +1134,61 @@ pub(super) fn build_merchant(
                     })
                     .with_children(|btns| {
                         shop_btn(btns, f, MerchantAction::Restock, &format!("Restock ({RESTOCK_COST}g)"), Color::WHITE);
-                        shop_btn(btns, f, MerchantAction::Gamble, &format!("Mystery Gear ({GAMBLE_COST}g)"), hud::GOLD_TONE);
                         shop_btn(btns, f, MerchantAction::FullHeal, "Heal (Free)", GREEN);
                     });
+                    // Local mod (VISION 8.9): gamble by slot, 2% unique.
+                    col.spawn(hud::text_bundle(
+                        f,
+                        format!("Gamble a hidden piece ({GAMBLE_COST}g, 2% unique):"),
+                        12.0,
+                        hud::DIM_GREY,
+                    ));
+                    col.spawn(Node {
+                        flex_wrap: FlexWrap::Wrap,
+                        column_gap: Val::Px(4.0),
+                        row_gap: Val::Px(4.0),
+                        ..default()
+                    })
+                    .with_children(|btns| {
+                        for (k, slot) in Slot::ALL.iter().enumerate() {
+                            shop_btn(btns, f, MerchantAction::GambleSlot(k), slot.label(), hud::GOLD_TONE);
+                        }
+                    });
+                    if !merchant.buyback.is_empty() {
+                        col.spawn(hud::text_bundle(f, "Buyback (your last sales):", 12.0, hud::DIM_GREY));
+                        col.spawn(Node {
+                            flex_wrap: FlexWrap::Wrap,
+                            column_gap: Val::Px(4.0),
+                            row_gap: Val::Px(4.0),
+                            ..default()
+                        })
+                        .with_children(|row| {
+                            for (k, (it, price)) in merchant.buyback.iter().enumerate() {
+                                row.spawn((
+                                    Button,
+                                    MerchantAction::BuyBack(k),
+                                    Node {
+                                        flex_direction: FlexDirection::Column,
+                                        align_items: AlignItems::Center,
+                                        padding: UiRect::all(Val::Px(2.0)),
+                                        border: UiRect::all(Val::Px(1.0)),
+                                        ..default()
+                                    },
+                                    BackgroundColor(WELL),
+                                    BorderColor::all(it.rarity.color()),
+                                ))
+                                .with_children(|b| {
+                                    spawn_item_icon(b, it, 30.0);
+                                    b.spawn(hud::text_bundle(
+                                        f,
+                                        format!("{price}g"),
+                                        10.0,
+                                        if run.gold >= *price { hud::GOLD_TONE } else { Color::srgb(0.95, 0.35, 0.35) },
+                                    ));
+                                });
+                            }
+                        });
+                    }
                 });
 
             // Right column: Bag for selling
@@ -1098,7 +1252,7 @@ pub(super) fn build_merchant(
                         ..default()
                     })
                     .with_children(|row| {
-                        shop_btn(row, f, MerchantAction::SellCommons, "Sell All Common", Color::WHITE);
+                        shop_btn(row, f, MerchantAction::SellCommons, "Sell Junk (white+green)", Color::WHITE);
                         shop_btn(row, f, MerchantAction::Close, "Close", hud::DIM_GREY);
                     });
                 });
@@ -1583,6 +1737,37 @@ fn shop_btn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shop_restocks_per_visit_with_a_rare_a_featured_epic_and_buyback() {
+        let mut rng = Rng::default();
+        let mut run = Run::default();
+        run.level = 12;
+        let mut m = MerchantStock::default();
+        m.ensure_stocked(&mut rng, &run);
+        let first = m.version;
+        let gear: Vec<&Item> = m.items.iter().flatten().filter(|i| matches!(i.kind, ItemKind::Gear(_))).collect();
+        assert!(gear.iter().any(|i| matches!(i.rarity, Rarity::Rare | Rarity::Epic | Rarity::Legendary)));
+        let f = m.featured.expect("a featured ware");
+        let fi = m.items[f].clone().expect("featured stocked");
+        assert_eq!(fi.rarity, Rarity::Epic);
+        assert!(fi.item_level >= shop_ilvl(run.tier, run.level) + 3);
+        assert_eq!(m.price(f, &fi), item_price(&fi) * FEATURED_PREMIUM);
+        m.ensure_stocked(&mut rng, &run);
+        assert_eq!(m.version, first, "same visit: same stock");
+        run.town_visits += 1;
+        m.ensure_stocked(&mut rng, &run);
+        assert!(m.version > first, "a new visit restocks");
+        for k in 0..8 {
+            m.remember_sale(fi.clone(), k);
+        }
+        assert_eq!(m.buyback.len(), BUYBACK_SLOTS);
+        assert_eq!(m.buyback[0].1, 7, "newest first");
+        for _ in 0..50 {
+            let g = gamble(&mut rng, Slot::Ring, 10);
+            assert_eq!(g.kind, ItemKind::Gear(Slot::Ring));
+        }
+    }
 
     #[test]
     fn stash_deposit_withdraw_and_merchant_pricing_work() {

@@ -640,11 +640,12 @@ pub(super) fn place_camera(
         };
         (eye, look)
     } else {
-        // Unlocked, either mouse button drags the camera around the hero, as in WoW.
+        // Unlocked, the right mouse button drags the camera around the hero (local mod: a left
+        // click now selects targets, VISION 8.1).
         // Only while playing: a click on the pause or character screen must not swing it.
         if rig.mode == CamMode::Orbit
             && *phase.get() == Phase::Playing
-            && mouse.any_pressed([MouseButton::Left, MouseButton::Right])
+            && mouse.pressed(MouseButton::Right)
         {
             rig.yaw -= motion.delta.x * ORBIT_RATE;
             rig.pitch = (rig.pitch + motion.delta.y * ORBIT_RATE).clamp(PITCH_MIN, PITCH_MAX);
@@ -698,6 +699,10 @@ pub(super) fn hurt_hero(run: &mut Run, raw: f32) -> f32 {
         dmg -= absorbed;
     }
     run.hp -= dmg;
+    // Local mod (VISION 8.2): a hit worth 5% of max life fires "Cast when Damage Taken".
+    if dmg >= st.max_hp * 0.05 {
+        run.trigger_events |= super::gems::Trigger::Hurt.bit();
+    }
     dmg
 }
 

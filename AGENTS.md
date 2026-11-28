@@ -271,6 +271,21 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     tier (`gems::vendor_stock`), the rest drop. A test checks every gem supports some skill. The
     vendor screen with the new shelf was not looked at in game.
 
+40. **Manual combat** (`combat.rs`, VISION 8.1): skills fire on `1 2 3 4 Q R` (hold to repeat)
+    instead of by themselves; `Tab` cycles enemies nearest first, a left-click selects one (the
+    gold "Target:" label), `Z` toggles the old auto-cast. Aimed skills hit the selected target
+    when it is in reach, else the nearest; a press with nothing in reach costs nothing and flashes
+    the hotbar slot red. The camera orbits with the right mouse button only; the character sheet
+    is `I` only. Auto mode turns auto-cast on.
+41. **Trigger gems and 10 new supports** (`gems.rs`, VISION 8.2): Cast on Kill / Critical Strike /
+    Damage Taken / Boss Hit fire their skill on the event (internal cooldowns 0.6/0.4/1.0/1.5 s;
+    first trigger socketed wins; hotbar shows `Kill`/`Crit`/`Hurt`/`Boss`), plus Overcharge,
+    Culling Strike, Life Gain on Hit, Minefield, Controlled Destruction, Faster Projectiles: 33 gems.
+    Events go through `Run::trigger_events`, consumed each frame by `cast_abilities`.
+42. **Continuous density** (`enemies::plan_groups`, VISION 8.3): groups every 8-14 yd across the road
+    (±9 yd), 4-8 strong, every 6th a blob of 10-14 frail monsters, every 15th elite, breathers
+    after every 12. Balance after this is untested in game.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.

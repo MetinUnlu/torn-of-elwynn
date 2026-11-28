@@ -8,6 +8,7 @@ mod abilities;
 mod admin;
 mod auto;
 mod cards;
+mod combat;
 mod data;
 mod enemies;
 mod fill;
@@ -58,6 +59,7 @@ impl Plugin for SurvivorsPlugin {
             .init_resource::<hero::CamRig>()
             .init_resource::<hero::HeroCapsule>()
             .init_resource::<hero::AimPoint>()
+            .init_resource::<combat::Combat>()
             .init_resource::<abilities::PendingHits>()
             .init_resource::<enemies::Spawner>()
             .init_resource::<hud::Offer>()
@@ -80,6 +82,7 @@ impl Plugin for SurvivorsPlugin {
                     hero::drop_stray_buttons,
                     hero::aim_cursor,
                     mobility::cast_mobility,
+                    combat::combat_input,
                     hero::drive_hero,
                     hero::place_camera,
                 )
@@ -180,6 +183,10 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(Update, save::autosave.after(hud::keys))
             .add_systems(Update, items::loot_labels.after(WorldStage::Input))
             .add_systems(Update, enemies::foe_labels.after(WorldStage::Input))
+            .add_systems(
+                Update,
+                (combat::target_marker, combat::slot_flash).after(WorldStage::Input),
+            )
             .init_resource::<forge::ForgeState>()
             .add_systems(Startup, forge::setup_forge)
             .add_systems(
@@ -247,6 +254,11 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(OnEnter(Phase::GameOver), unpause)
             .add_systems(OnEnter(Phase::Menu), (unpause, reset_run));
         if let Some(auto) = auto::from_env() {
+            // Local mod: the bot cannot press skill keys, so it plays with auto-cast on.
+            app.insert_resource(combat::Combat {
+                auto_cast: true,
+                ..default()
+            });
             app.insert_resource(auto)
                 .add_systems(
                     Update,
@@ -418,6 +430,8 @@ pub(super) struct Run {
     pub sex: u8,
     pub elapsed: f32,
     pub kills: u32,
+    /// Local mod (VISION 8.2): events this frame for trigger gems ([`gems::Trigger::bit`]).
+    pub trigger_events: u8,
     /// Gold picked up this run.
     pub gold: u32,
     /// Worn gear, slotted skills and the bag.
@@ -483,6 +497,7 @@ impl Default for Run {
             sex: 0,
             elapsed: 0.0,
             kills: 0,
+            trigger_events: 0,
             gold: 150,
             inv: items::Inventory::default(),
             tree: [0; 4],

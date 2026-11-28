@@ -145,7 +145,7 @@ Until endgame crafting, affixes, and item bases are finalized, loot uses a clear
 > cases, UI and how we verify it. A feature is "done" only when its checklist here is met. Status
 > tags: **[designed]**, **[building]**, **[shipped]** (with the commit), **[verified in game]**.
 
-### 8.1 Manual Combat: Skill Hotkeys & Targeting  **[designed]**
+### 8.1 Manual Combat: Skill Hotkeys & Targeting  **[shipped]** (`combat.rs`)
 
 **Why.** The fork began as a 15-minute survivor game where every skill fires by itself. An ARPG lives
 on deliberate button presses: choosing *when* to Frost Nova, saving Blast Wave for the champion
@@ -189,7 +189,7 @@ keeps its slot's key; skills on cooldown queue nothing (no buffered spam).
 **Verify.** Unit test: a key press with no target in reach leaves the cooldown untouched; with a
 target it starts the cooldown. Auto mode turns `Auto-cast` on (it cannot press keys).
 
-### 8.2 Trigger Gems & the Gem Library 2.0  **[designed]**
+### 8.2 Trigger Gems & the Gem Library 2.0  **[shipped]** (`gems.rs`, `combat.rs`)
 
 **Why.** With manual casting most players press one or two skills. Trigger gems let the other slots
 contribute: a socketed skill **fires itself** when something happens, PoE "Cast on Critical Strike".
@@ -210,16 +210,31 @@ two trigger gems on one skill — the first one socketed wins (tooltip says so);
 never consumes the hold-key path. Events are counted per frame so a crit storm does not fire 40
 casts: at most one trigger per skill per internal cooldown.
 
-**More gems (non-trigger)** planned in this chapter's follow-ups: *Pierce* (projectiles pass through
-+2 enemies), *Faster Projectiles* (+travel speed, +8% damage), *Echoing Shrine* (+1 cast,
-−25% damage, Spell), *Overcharge* (+60% damage, +40% cooldown), *Life Gain on Hit* (+3 life per
-enemy hit), *Culling Strike* (kills non-bosses under 10% life), *Minefield* (ground skills place 2
-extra smaller copies).
+**More gems (non-trigger), shipped with the triggers** (33 support gems in all):
+
+| Gem | Effect | Gate | Why it is interesting |
+|---|---|---|---|
+| **Overcharge** | +60% damage, 40% longer cooldown | any | the "big button" gem: one press, one huge hit; pairs with Cast on Boss Hit |
+| **Culling Strike** | kills normal monsters left under 10% life | offensive | cleans up the last sliver of a pack; useless on bosses on purpose |
+| **Life Gain on Hit** | +4 life and 0.4% max life per enemy hit | any | multi-hit skills (Blizzard, Whirlwind) become sustain; single hits barely heal |
+| **Minefield** | ground skills drop 2 extra zones (60% size, 50% damage) | Ground | carpets a road with Flamestrikes; spreads damage, does not focus it |
+| **Controlled Destruction** | +30% spell damage, −10% crit chance | Spell | anti-synergy with crit builds and Cast on Crit: a real choice |
+| **Faster Projectiles** | +20% cast speed, +10% damage | Projectile | the cheap, honest projectile gem for early sockets |
+
+*Pierce* and *Echoing Shrine* are left out: the engine has no pierce path yet, and Spell Echo
+already covers "cast twice".
+
+**How it is built.** `gems::Trigger` (Kill, Crit, Hurt, BossHit) carries its event bit, internal
+cooldown and hotbar glyph. `supports_apply` sets `SupportEffect::trigger` from the first trigger gem
+in socket order. Events land in `Run::trigger_events` (kills, crits and boss hits in
+`abilities::apply_hits`, big hits in `hero::hurt_hero`) and `cast_abilities` takes them once per
+frame; a trigger slot fires only on its event and off its `Combat::trig_cd`, never on its key. The
+hotbar shows `Kill`, `Crit`, `Hurt` or `Boss` in place of the key glyph.
 
 **Verify.** Unit tests for each event path: a trigger skill does not fire on key, fires once on the
 event, respects its internal cooldown.
 
-### 8.3 PoE Density: Continuous Monster Flow  **[designed]**
+### 8.3 PoE Density: Continuous Monster Flow  **[shipped]** (`enemies::plan_groups`)
 
 **Why.** Packs every 25–30 yd read as a checklist. PoE feels good because the road is *full*: you
 blast a big blob, walk ten yards, the next blob is already in view, sometimes two packs bleed into
@@ -238,6 +253,13 @@ one fight.
   each slightly weaker keeps clear speed similar but feels far bigger.
 
 **Verify.** Auto-mode run: kills per minute roughly ×2 at equal hero power, frame rate ≥ 55.
+
+**As built.** `plan_groups` walks the road from a 22 yd lead-in to 35 yd short of the boss, one
+group every 8–14 yd, a 30–40 yd breather after every 12. Blob monsters have 45% health
+(`BLOB_HP`) and never roll a champion affix, so a blob is a satisfying pop rather than a wall;
+blobs stand in a wider ring (6.5 yd) so a dozen bodies do not overlap. Five groups materialise per
+tick. A unit test checks counts, spacing, breathers and lateral bounds. Not yet watched in game:
+the frame rate with ~50 awake monsters is the thing to check first.
 
 ### 8.4 Real WoW Towns as Hubs  **[designed]**
 

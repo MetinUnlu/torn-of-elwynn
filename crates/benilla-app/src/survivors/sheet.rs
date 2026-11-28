@@ -97,7 +97,8 @@ pub(super) fn sheet_keys(
     mut next: ResMut<NextState<Phase>>,
     mut state: ResMut<SheetState>,
 ) {
-    if keys.just_pressed(KeyCode::KeyI) || keys.just_pressed(KeyCode::Tab) {
+    // Local mod: Tab targets enemies now (VISION 8.1); I alone opens the sheet.
+    if keys.just_pressed(KeyCode::KeyI) {
         match *phase.get() {
             Phase::Playing | Phase::SkillTree | Phase::Merchant | Phase::GemVendor | Phase::Stash => {
                 state.notice.clear();

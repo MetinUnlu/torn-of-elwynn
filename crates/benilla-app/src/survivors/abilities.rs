@@ -26,6 +26,9 @@ pub(super) struct Hit {
     pub color: u32,
     /// Local mod: Life Leech Support heals a fraction of Max HP on hit.
     pub leech_frac: f32,
+    /// Local mod (VISION 8.2): Culling Strike's threshold and Life Gain on Hit's life.
+    pub cull: f32,
+    pub life_on_hit: f32,
 }
 
 impl Hit {
@@ -42,6 +45,8 @@ impl Hit {
             crit,
             color: COLOR_MELEE,
             leech_frac: 0.0,
+            cull: 0.0,
+            life_on_hit: 0.0,
         }
     }
 }
@@ -143,6 +148,8 @@ fn hit_for(
             COLOR_SPELL
         },
         leech_frac: sup.leech_frac,
+        cull: sup.cull,
+        life_on_hit: sup.life_on_hit,
     }
 }
 
@@ -225,8 +232,14 @@ pub(super) fn cast_abilities(
     mut fx: Fx,
     mut pending: ResMut<PendingHits>,
     mut hits: MessageWriter<Hit>,
+    mut combat: ResMut<super::combat::Combat>,
 ) {
     let dt = time.delta_secs();
+    for c in &mut combat.trig_cd {
+        *c -= dt;
+    }
+    // Local mod (VISION 8.2): this frame's trigger events, consumed here.
+    let events = std::mem::take(&mut run.trigger_events);
     if matches!(run.area, super::AreaMode::Town) || run.dead_t.is_some() || dt <= 0.0 {
         return;
     }
@@ -246,6 +259,14 @@ pub(super) fn cast_abilities(
         })
         .collect();
     foes.sort_by(|a, b| a.dist.total_cmp(&b.dist));
+    // Local mod (VISION 8.1): the selected target goes first for aimed skills; range checks still
+    // apply, so a far target falls back to the nearest enemy in reach (WoW smart cast).
+    let target = combat.target;
+    let mut aimed = foes.clone();
+    if let Some(k) = target.and_then(|t| aimed.iter().position(|f| f.e == t)) {
+        let f = aimed.remove(k);
+        aimed.insert(0, f);
+    }
     let speed_of = |spell: u32| {
         spells
             .as_deref()
@@ -285,6 +306,13 @@ pub(super) fn cast_abilities(
             .copied()
             .unwrap_or([None; super::items::SUPPORT_SOCKETS]);
         let sup = super::gems::supports_apply(def, &linked);
+        // Local mod (VISION 8.1/8.2): a ready skill waits for its key (or auto-cast); a trigger
+        // skill waits for its event instead.
+        let key_slot = skill_slot;
+        if !super::combat::should_fire(&combat, key_slot, sup.trigger, events) {
+            run.abilities[i].cd = 0.0;
+            continue;
+        }
         let extra_school = match profile.school {
             super::gems::DamageSchool::Fire => sup.fire_bonus,
             super::gems::DamageSchool::Frost => sup.frost_bonus,
@@ -295,7 +323,7 @@ pub(super) fn cast_abilities(
         let mult = stats.might * school_mult * sup.damage_mult;
         let haste_eff = (stats.haste + sup.speed_bonus).min(0.75);
         let base_cd = def.cooldown * 0.93f32.powi(i32::from(o.level) - 1);
-        let cooldown = (base_cd * (1.0 - haste_eff).max(0.25)).max(0.18);
+        let cooldown = (base_cd * (1.0 - haste_eff).max(0.25) * sup.cooldown_mult).max(0.18);
         let extra_proj = if profile.tags.has(super::gems::SkillTags::PROJECTILE) {
             sup.extra_projectiles + stats.projectiles.max(0.0) as u32
         } else {
@@ -331,13 +359,14 @@ pub(super) fn cast_abilities(
                 } else {
                     def.range * stats.reach
                 };
-                let targets = if matches!(
-                    def.key,
-                    "pyroblast" | "aimed_shot" | "exorcism" | "starfire"
-                ) {
+                let picked = target
+                    .is_some_and(|t| nearest(&aimed, reach, 1).first().is_some_and(|f| f.e == t));
+                let targets = if !picked
+                    && matches!(def.key, "pyroblast" | "aimed_shot" | "exorcism" | "starfire")
+                {
                     toughest(&foes, reach, p.count)
                 } else {
-                    nearest(&foes, reach, p.count)
+                    nearest(&aimed, reach, p.count)
                 };
                 if targets.is_empty() {
                     false
@@ -395,7 +424,7 @@ pub(super) fn cast_abilities(
                 }
             }
             Kind::Nova | Kind::Cone => {
-                let mut targets = around(&foes, hpos, p.radius);
+                let mut targets = around(&aimed, hpos, p.radius);
                 if def.kind == Kind::Cone {
                     if let Some(first) = targets.first().copied() {
                         let aim = flat(first.pos - hpos).normalize_or_zero();
@@ -429,11 +458,24 @@ pub(super) fn cast_abilities(
                         .filter(|f| f.dist <= p.radius + 4.0)
                         .map(|_| hpos)
                 } else {
-                    densest(&foes, def.range, p.radius)
+                    aimed
+                        .first()
+                        .filter(|f| Some(f.e) == target && f.dist <= def.range + f.radius)
+                        .map(|f| f.pos)
+                        .or_else(|| densest(&foes, def.range, p.radius))
                 };
                 match center {
                     None => false,
-                    Some(center) => {
+                    Some(main) => {
+                        // Local mod (VISION 8.2): Minefield adds smaller, weaker zones around it.
+                        let spin = rng.range(0.0, std::f32::consts::TAU);
+                        let mut zones = vec![(main, 1.0f32, 1.0f32)];
+                        for k in 0..sup.extra_areas {
+                            let a = spin + std::f32::consts::TAU * k as f32 / sup.extra_areas as f32;
+                            let off = Vec3::new(a.cos(), 0.0, a.sin()) * p.radius * 1.3;
+                            zones.push((main + off, 0.6, 0.5));
+                        }
+                        for (center, rmul, dmul) in zones {
                         fx.cast(me, def.spell, &[], Some(center));
                         let area = if def.overhead {
                             commands
@@ -445,16 +487,16 @@ pub(super) fn cast_abilities(
                                 &mut commands,
                                 serial,
                                 def.spell,
-                                p.radius,
+                                p.radius * rmul,
                                 center,
                             )
                         };
                         let burst = def.duration <= 0.0;
                         commands.entity(area).insert(GroundArea {
-                            damage: p.dmg,
-                            dot: p.dot,
+                            damage: p.dmg * dmul,
+                            dot: p.dot * dmul,
                             dot_dur: if burst { 5.0 } else { 0.0 },
-                            radius: p.radius,
+                            radius: p.radius * rmul,
                             left: if burst { 1.5 } else { p.duration },
                             every: if burst { f32::INFINITY } else { 1.0 },
                             next_tick: if burst { 0.0 } else { 0.4 },
@@ -462,11 +504,12 @@ pub(super) fn cast_abilities(
                             mark: def.mark,
                             impact: if def.overhead { def.spell } else { 0 },
                         });
+                        }
                         true
                     }
                 }
             }
-            Kind::Chain => match nearest(&foes, def.range, 1).first().copied() {
+            Kind::Chain => match nearest(&aimed, def.range, 1).first().copied() {
                 None => false,
                 Some(first) => {
                     let mut chain = vec![first];
@@ -638,6 +681,19 @@ pub(super) fn cast_abilities(
             }
         };
         run.abilities[i].cd = if fired { p.cooldown } else { 0.2 };
+        if fired {
+            if let Some(t) = sup.trigger {
+                if let Some(c) = combat.trig_cd.get_mut(key_slot) {
+                    *c = t.icd();
+                }
+            }
+        }
+        // Local mod: a held key with nothing in reach flashes the hotbar slot red.
+        if !fired && !combat.auto_cast && sup.trigger.is_none() {
+            if let Some(f) = combat.flash.get_mut(key_slot) {
+                *f = 0.3;
+            }
+        }
     }
 }
 
@@ -699,6 +755,8 @@ pub(super) fn tick_areas(
                     crit,
                     color: COLOR_SPELL,
                     leech_frac: 0.0,
+                    cull: 0.0,
+                    life_on_hit: 0.0,
                 });
             }
         }
@@ -838,6 +896,7 @@ pub(super) fn apply_hits(
                 champion: en.champion > 0,
             });
             run.kills += 1;
+            run.trigger_events |= super::gems::Trigger::Kill.bit();
             if en.boss && !en.area_boss {
                 run.banner = Some((format!("{} slain!", en.def.name), 2.5));
             }
@@ -871,7 +930,20 @@ pub(super) fn apply_hits(
                 dmg = dmg.max(en.hp);
             }
         }
+        // Local mod (VISION 8.2): Culling Strike finishes normal monsters left low.
+        if h.cull > 0.0 && dmg > 0.0 && !en.boss && (en.hp - dmg) / en.max_hp <= h.cull {
+            dmg = dmg.max(en.hp);
+        }
         if dmg > 0.0 {
+            if h.crit {
+                run.trigger_events |= super::gems::Trigger::Crit.bit();
+            }
+            if en.boss {
+                run.trigger_events |= super::gems::Trigger::BossHit.bit();
+            }
+            if h.life_on_hit > 0.0 && run.dead_t.is_none() {
+                run.hp = (run.hp + h.life_on_hit + max_hp * 0.004).min(max_hp);
+            }
             en.hp -= dmg;
             run.damage_done += f64::from(dmg);
             fx.number(e, dmg, h.crit, h.color);

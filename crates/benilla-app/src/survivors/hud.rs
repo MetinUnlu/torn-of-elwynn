@@ -1633,6 +1633,30 @@ pub(super) fn refresh_hud(
                     .with_children(|n| {
                         n.spawn(text(f, level.to_string(), 12.0, Color::WHITE));
                     });
+                    // Local mod (VISION 8.1): the slot's key, and its red "nothing in reach" flash.
+                    if let Some(i) = ability {
+                        let key_slot = super::combat::slot_of(&run, i).unwrap_or(i);
+                        let glyph = super::combat::slot_glyph(&run, key_slot);
+                        slot.spawn(Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(2.0),
+                            top: Val::Px(0.0),
+                            ..default()
+                        })
+                        .with_children(|n| {
+                            n.spawn(text(f, glyph, 12.0, Color::srgb(1.0, 0.84, 0.2)));
+                        });
+                        slot.spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                width: Val::Percent(100.0),
+                                height: Val::Percent(100.0),
+                                ..default()
+                            },
+                            BackgroundColor(Color::NONE),
+                            super::combat::SlotFlash(key_slot),
+                        ));
+                    }
                 });
             }
         });

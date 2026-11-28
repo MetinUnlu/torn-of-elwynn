@@ -180,6 +180,59 @@ pub(super) enum SupportKind {
     Ruthless,
     ArcaneSurge,
     AssassinsMark,
+    // Local mod (VISION 8.2): trigger gems fire the skill by themselves on an event.
+    CastOnKill,
+    CastOnCrit,
+    CastWhenHit,
+    CastOnBossHit,
+    // Local mod (VISION 8.2): fourth wave.
+    Overcharge,
+    CullingStrike,
+    LifeGainOnHit,
+    Minefield,
+    ControlledDestruction,
+    FasterProjectiles,
+}
+
+/// Local mod (VISION 8.2): what fires a skill supported by a trigger gem.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Trigger {
+    Kill,
+    Crit,
+    Hurt,
+    BossHit,
+}
+
+impl Trigger {
+    /// The bit this event sets in `Run::trigger_events`.
+    pub fn bit(self) -> u8 {
+        match self {
+            Self::Kill => 1,
+            Self::Crit => 2,
+            Self::Hurt => 4,
+            Self::BossHit => 8,
+        }
+    }
+
+    /// The internal cooldown: at most one trigger per this many seconds per skill.
+    pub fn icd(self) -> f32 {
+        match self {
+            Self::Kill => 0.6,
+            Self::Crit => 0.4,
+            Self::Hurt => 1.0,
+            Self::BossHit => 1.5,
+        }
+    }
+
+    /// The hotbar glyph of a triggered slot (it has no key).
+    pub fn glyph(self) -> &'static str {
+        match self {
+            Self::Kill => "Kill",
+            Self::Crit => "Crit",
+            Self::Hurt => "Hurt",
+            Self::BossHit => "Boss",
+        }
+    }
 }
 
 /// Local mod: Arcanist Lyra's shelf: ten gems that change with the road tier (drops bring the rest).
@@ -213,6 +266,16 @@ pub(super) static ALL_SUPPORTS: &[SupportKind] = &[
     SupportKind::Ruthless,
     SupportKind::ArcaneSurge,
     SupportKind::AssassinsMark,
+    SupportKind::CastOnKill,
+    SupportKind::CastOnCrit,
+    SupportKind::CastWhenHit,
+    SupportKind::CastOnBossHit,
+    SupportKind::Overcharge,
+    SupportKind::CullingStrike,
+    SupportKind::LifeGainOnHit,
+    SupportKind::Minefield,
+    SupportKind::ControlledDestruction,
+    SupportKind::FasterProjectiles,
 ];
 
 impl SupportKind {
@@ -241,6 +304,16 @@ impl SupportKind {
             Self::Ruthless => "Ruthless Support",
             Self::ArcaneSurge => "Arcane Surge Support",
             Self::AssassinsMark => "Assassin's Mark Support",
+            Self::CastOnKill => "Cast on Kill Support",
+            Self::CastOnCrit => "Cast on Critical Strike Support",
+            Self::CastWhenHit => "Cast when Damage Taken Support",
+            Self::CastOnBossHit => "Cast on Boss Hit Support",
+            Self::Overcharge => "Overcharge Support",
+            Self::CullingStrike => "Culling Strike Support",
+            Self::LifeGainOnHit => "Life Gain on Hit Support",
+            Self::Minefield => "Minefield Support",
+            Self::ControlledDestruction => "Controlled Destruction Support",
+            Self::FasterProjectiles => "Faster Projectiles Support",
         }
     }
 
@@ -269,6 +342,16 @@ impl SupportKind {
             Self::Ruthless => "Interface\\Icons\\INV_Misc_Gem_Bloodstone_01.blp",
             Self::ArcaneSurge => "Interface\\Icons\\INV_Misc_Gem_Sapphire_03.blp",
             Self::AssassinsMark => "Interface\\Icons\\INV_Misc_Gem_Topaz_03.blp",
+            Self::CastOnKill => "Interface\\Icons\\INV_Misc_Gem_Bloodstone_02.blp",
+            Self::CastOnCrit => "Interface\\Icons\\INV_Misc_Gem_Diamond_01.blp",
+            Self::CastWhenHit => "Interface\\Icons\\INV_Misc_Gem_Opal_01.blp",
+            Self::CastOnBossHit => "Interface\\Icons\\INV_Misc_Gem_Variety_01.blp",
+            Self::Overcharge => "Interface\\Icons\\INV_Misc_Gem_Ruby_01.blp",
+            Self::CullingStrike => "Interface\\Icons\\INV_Misc_Gem_Bloodstone_03.blp",
+            Self::LifeGainOnHit => "Interface\\Icons\\INV_Misc_Gem_Pearl_01.blp",
+            Self::Minefield => "Interface\\Icons\\INV_Misc_Gem_Topaz_01.blp",
+            Self::ControlledDestruction => "Interface\\Icons\\INV_Misc_Gem_Sapphire_01.blp",
+            Self::FasterProjectiles => "Interface\\Icons\\INV_Misc_Gem_Emerald_01.blp",
         }
     }
 
@@ -297,6 +380,15 @@ impl SupportKind {
             Self::Ruthless => 160,
             Self::ArcaneSurge => 150,
             Self::AssassinsMark => 170,
+            Self::CastOnKill | Self::CastOnCrit => 220,
+            Self::CastWhenHit => 200,
+            Self::CastOnBossHit => 240,
+            Self::Overcharge => 160,
+            Self::CullingStrike => 150,
+            Self::LifeGainOnHit => 110,
+            Self::Minefield => 180,
+            Self::ControlledDestruction => 150,
+            Self::FasterProjectiles => 120,
         }
     }
 
@@ -319,6 +411,14 @@ impl SupportKind {
             Self::MeleeSplash | Self::Ruthless => "Requires Melee",
             Self::ArcaneSurge => "Requires Spell",
             Self::AssassinsMark => "Supports Any Skill",
+            Self::CastOnKill => "Requires Spell or AoE",
+            Self::CastOnCrit | Self::CastOnBossHit => "Requires Spell",
+            Self::CastWhenHit => "Supports Any Skill",
+            Self::Overcharge | Self::LifeGainOnHit => "Supports Any Skill",
+            Self::CullingStrike => "Requires Offensive Skill",
+            Self::Minefield => "Requires a Ground skill",
+            Self::ControlledDestruction => "Requires Spell",
+            Self::FasterProjectiles => "Requires Projectile",
         }
     }
 
@@ -347,6 +447,24 @@ impl SupportKind {
             Self::Ruthless => "+20% extra strike chance and +30% crit multiplier",
             Self::ArcaneSurge => "+15% cast speed and +15% spell damage",
             Self::AssassinsMark => "+20% crit chance, +50% crit multiplier, -15% damage",
+            Self::CastOnKill => {
+                "TRIGGER: casts itself when you kill an enemy (0.6 s), -10% damage; no key"
+            }
+            Self::CastOnCrit => {
+                "TRIGGER: casts itself when you land a critical strike (0.4 s), -20% damage; no key"
+            }
+            Self::CastWhenHit => {
+                "TRIGGER: casts itself when a hit takes 5% of your life (1 s), +15% damage; no key"
+            }
+            Self::CastOnBossHit => {
+                "TRIGGER: casts itself when you hit a boss or elite (1.5 s), +25% damage; no key"
+            }
+            Self::Overcharge => "+60% damage, but 40% longer cooldown",
+            Self::CullingStrike => "Kills normal monsters left under 10% life",
+            Self::LifeGainOnHit => "+4 life and 0.4% max life per enemy hit",
+            Self::Minefield => "Ground skills drop 2 extra smaller zones at 50% damage",
+            Self::ControlledDestruction => "+30% spell damage, -10% critical strike chance",
+            Self::FasterProjectiles => "+20% cast speed and +10% damage for projectiles",
         }
     }
 
@@ -370,6 +488,14 @@ impl SupportKind {
             Self::MeleeSplash | Self::Ruthless => Color::srgb(0.95, 0.36, 0.32),
             Self::ViciousProjectiles | Self::AssassinsMark => Color::srgb(0.32, 0.90, 0.45),
             Self::ArcaneSurge => Color::srgb(0.36, 0.68, 1.0),
+            // Trigger gems glow gold: they change how the skill is used, not just its numbers.
+            Self::CastOnKill | Self::CastOnCrit | Self::CastWhenHit | Self::CastOnBossHit => {
+                Color::srgb(1.0, 0.82, 0.25)
+            }
+            Self::Overcharge | Self::CullingStrike => Color::srgb(0.95, 0.36, 0.32),
+            Self::LifeGainOnHit => Color::srgb(0.85, 0.42, 0.92),
+            Self::Minefield | Self::ControlledDestruction => Color::srgb(0.36, 0.68, 1.0),
+            Self::FasterProjectiles => Color::srgb(0.32, 0.90, 0.45),
         }
     }
 }
@@ -399,6 +525,14 @@ pub(super) fn compatible(support: SupportKind, def: &AbilityDef) -> bool {
         SupportKind::MeleeSplash | SupportKind::Ruthless => tags.has(SkillTags::MELEE),
         SupportKind::ArcaneSurge => tags.has(SkillTags::SPELL),
         SupportKind::AssassinsMark => true,
+        SupportKind::CastOnKill => tags.has(SkillTags::SPELL | SkillTags::AOE),
+        SupportKind::CastOnCrit | SupportKind::CastOnBossHit => tags.has(SkillTags::SPELL),
+        SupportKind::CastWhenHit => true,
+        SupportKind::Overcharge | SupportKind::LifeGainOnHit => true,
+        SupportKind::CullingStrike => !tags.has(SkillTags::DEFENSE),
+        SupportKind::Minefield => matches!(def.kind, super::data::Kind::Ground),
+        SupportKind::ControlledDestruction => tags.has(SkillTags::SPELL),
+        SupportKind::FasterProjectiles => tags.has(SkillTags::PROJECTILE),
     }
 }
 
@@ -420,6 +554,14 @@ pub(super) struct SupportEffect {
     /// Local mod: damage-over-time multiplier, and "this skill cannot crit".
     pub dot_mult: f32,
     pub no_crit: bool,
+    /// Local mod (VISION 8.2): the event that fires this skill instead of its key.
+    pub trigger: Option<Trigger>,
+    pub cooldown_mult: f32,
+    /// Kills non-bosses left at or under this share of life.
+    pub cull: f32,
+    pub life_on_hit: f32,
+    /// Ground skills drop this many extra, smaller zones.
+    pub extra_areas: u32,
 }
 
 impl Default for SupportEffect {
@@ -440,6 +582,11 @@ impl Default for SupportEffect {
             chill: false,
             dot_mult: 1.0,
             no_crit: false,
+            trigger: None,
+            cooldown_mult: 1.0,
+            cull: 0.0,
+            life_on_hit: 0.0,
+            extra_areas: 0,
         }
     }
 }
@@ -539,6 +686,48 @@ pub(super) fn supports_apply(def: &AbilityDef, linked: &[Option<SupportKind>]) -
                 out.crit_mult_bonus += 0.50;
                 out.damage_mult *= 0.85;
             }
+            // Two trigger gems on one skill: the first socketed wins, the second does nothing.
+            SupportKind::CastOnKill if out.trigger.is_none() => {
+                out.trigger = Some(Trigger::Kill);
+                out.damage_mult *= 0.90;
+            }
+            SupportKind::CastOnCrit if out.trigger.is_none() => {
+                out.trigger = Some(Trigger::Crit);
+                out.damage_mult *= 0.80;
+            }
+            SupportKind::CastWhenHit if out.trigger.is_none() => {
+                out.trigger = Some(Trigger::Hurt);
+                out.damage_mult *= 1.15;
+            }
+            SupportKind::CastOnBossHit if out.trigger.is_none() => {
+                out.trigger = Some(Trigger::BossHit);
+                out.damage_mult *= 1.25;
+            }
+            SupportKind::CastOnKill
+            | SupportKind::CastOnCrit
+            | SupportKind::CastWhenHit
+            | SupportKind::CastOnBossHit => {}
+            SupportKind::Overcharge => {
+                out.damage_mult *= 1.60;
+                out.cooldown_mult *= 1.40;
+            }
+            SupportKind::CullingStrike => {
+                out.cull = out.cull.max(0.10);
+            }
+            SupportKind::LifeGainOnHit => {
+                out.life_on_hit += 4.0;
+            }
+            SupportKind::Minefield => {
+                out.extra_areas += 2;
+            }
+            SupportKind::ControlledDestruction => {
+                out.damage_mult *= 1.30;
+                out.crit_bonus -= 0.10;
+            }
+            SupportKind::FasterProjectiles => {
+                out.speed_bonus += 0.20;
+                out.damage_mult *= 1.10;
+            }
         }
     }
     out
@@ -559,6 +748,30 @@ mod tests {
         assert!(compatible(SupportKind::MultiProjectile, fireball));
         assert!(compatible(SupportKind::MultiProjectile, shot));
         assert!(!compatible(SupportKind::MultiProjectile, cleave));
+    }
+
+    #[test]
+    fn first_trigger_gem_wins() {
+        let def = crate::survivors::data::ABILITIES
+            .iter()
+            .find(|a| compatible(SupportKind::CastOnCrit, a) && compatible(SupportKind::CastOnKill, a))
+            .expect("a spell that takes both triggers");
+        let s = supports_apply(def, &[Some(SupportKind::CastOnCrit), Some(SupportKind::CastOnKill)]);
+        assert_eq!(s.trigger, Some(Trigger::Crit));
+        assert!((s.damage_mult - 0.80).abs() < 1e-4, "only the winning trigger's price");
+        let none = supports_apply(def, &[Some(SupportKind::Empower)]);
+        assert_eq!(none.trigger, None);
+    }
+
+    #[test]
+    fn trigger_bits_are_distinct() {
+        let all = [Trigger::Kill, Trigger::Crit, Trigger::Hurt, Trigger::BossHit];
+        let mut seen = 0u8;
+        for t in all {
+            assert_eq!(seen & t.bit(), 0);
+            seen |= t.bit();
+            assert!(t.icd() > 0.0);
+        }
     }
 
     #[test]

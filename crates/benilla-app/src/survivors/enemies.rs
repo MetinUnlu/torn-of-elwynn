@@ -83,6 +83,60 @@ pub(super) struct RoadPack {
     pub spawned: bool,
     pub camp_id: Option<u32>,
     pub cleared: bool,
+    /// Local mod (VISION 8.3): a blob of weak monsters (PoE white-mob swarm).
+    pub blob: bool,
+}
+
+/// Local mod (VISION 8.3): one planned group along the road.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct GroupPlan {
+    /// Yards from the road's start.
+    pub at: f32,
+    /// Sideways offset across the road, in yards.
+    pub lateral: f32,
+    pub count: usize,
+    pub elite: bool,
+    pub blob: bool,
+}
+
+/// How far from the start the first group stands, and the quiet ground left before the boss.
+const ROAD_LEAD_IN: f32 = 22.0;
+const ROAD_BOSS_GAP: f32 = 35.0;
+/// Health of a blob monster: many weak bodies, about the same total as a normal group.
+pub(super) const BLOB_HP: f32 = 0.45;
+
+/// Local mod (VISION 8.3): the continuous PoE-style flow of groups along a road `len` yards long.
+/// Groups 8-14 yd apart, 4-8 strong, every 6th a blob of 10-14, every 15th an elite pack; a
+/// 30-40 yd breather after every 12 groups gives the run its rhythm (fight, breathe, loot).
+pub(super) fn plan_groups(len: f32, extra: usize, rng: &mut Rng) -> Vec<GroupPlan> {
+    let mut out = Vec::new();
+    let mut d = ROAD_LEAD_IN;
+    let end = (len - ROAD_BOSS_GAP).max(ROAD_LEAD_IN);
+    let mut n = 0usize;
+    while d < end {
+        n += 1;
+        let elite = n % 15 == 0;
+        let blob = !elite && n % 6 == 0;
+        let count = if elite {
+            5
+        } else if blob {
+            10 + rng.index(5)
+        } else {
+            4 + rng.index(5)
+        } + extra;
+        out.push(GroupPlan {
+            at: d,
+            lateral: rng.range(-9.0, 9.0),
+            count,
+            elite,
+            blob,
+        });
+        d += rng.range(8.0, 14.0);
+        if n % 12 == 0 {
+            d += rng.range(30.0, 40.0);
+        }
+    }
+    out
 }
 
 #[derive(Resource, Default)]
@@ -264,7 +318,7 @@ fn spawn_enemy(
     boss: bool,
     camp: u32,
 ) {
-    spawn_enemy_ex(commands, run, def, pos, face, boss, camp, 0, false);
+    spawn_enemy_ex(commands, run, def, pos, face, boss, camp, 0, false, 1.0);
 }
 
 /// [`spawn_enemy`] with a champion affix (`0` for none): tougher, bigger, worth double.
@@ -279,6 +333,7 @@ fn spawn_enemy_ex(
     camp: u32,
     champion: u8,
     area_boss: bool,
+    hp_mult: f32,
 ) {
     let (_, c_hp, c_dmg, c_speed, c_size) = usize::from(champion)
         .checked_sub(1)
@@ -309,7 +364,7 @@ fn spawn_enemy_ex(
     let catch_hp = 1.0 + HP_PER_HERO_LEVEL * run.level.saturating_sub(1) as f32;
     let catch_dmg = (1.0 + DMG_PER_HERO_LEVEL * run.level.saturating_sub(1) as f32) * DAMAGE_BUMP;
     let (t_hp, t_dmg, t_speed, _, _) = tier_effect(run.tier);
-    let hp = def.hp * scale * lv_mult * c_hp * catch_hp * HP_BUMP * t_hp;
+    let hp = def.hp * scale * lv_mult * c_hp * catch_hp * HP_BUMP * t_hp * hp_mult;
     commands.entity(e).insert((
         Enemy {
             def,
@@ -557,7 +612,6 @@ pub(super) fn spawn_enemies(
             .into_iter()
             .map(units::wow_to_bevy)
             .collect();
-        let pack_total = layout.effective_pack_count().max(8);
 
         // Compute polyline cumulative lengths
         let mut seg_lens = Vec::with_capacity(road_pts.len());
@@ -588,20 +642,18 @@ pub(super) fn spawn_enemies(
         };
 
         spawner.packs.clear();
-        for i in 0..pack_total {
-            let t = 0.025 + 0.94 * (i as f32 / (pack_total - 1).max(1) as f32);
-            let (base, dir) = sample_at(t * total_len);
+        // Local mod (VISION 8.3): a continuous flow of groups instead of evenly spaced camps.
+        for g in plan_groups(total_len, tier_effect(run.tier).3, &mut rng) {
+            let (base, dir) = sample_at(g.at);
             let perp = Vec3::new(-dir.z, 0.0, dir.x);
-            let lateral = rng.range(-4.5, 4.5);
-            let elite = (i + 1) % 15 == 0;
-            let count = if elite { 5 } else { 3 + rng.index(3) } + tier_effect(run.tier).3;
             spawner.packs.push(RoadPack {
-                pos: base + perp * lateral,
-                count,
-                elite,
+                pos: base + perp * g.lateral,
+                count: g.count,
+                elite: g.elite,
                 spawned: false,
                 camp_id: None,
                 cleared: false,
+                blob: g.blob,
             });
         }
         spawner.boss_pos = boss_p;
@@ -616,7 +668,7 @@ pub(super) fn spawn_enemies(
     let mut materialized = 0usize;
     let sp = &mut *spawner;
     for pack in &mut sp.packs {
-        if pack.spawned || materialized >= 3 {
+        if pack.spawned || materialized >= 5 {
             continue;
         }
         if flat(pack.pos - hpos).length() > 85.0 {
@@ -644,7 +696,7 @@ pub(super) fn spawn_enemies(
         let id = sp.next_camp;
         sp.next_camp += 1;
         // Local mod: elites always, other packs one time in five, roll a champion affix.
-        let champion = if pack.elite || rng.f32() < 0.2 {
+        let champion = if pack.elite || (!pack.blob && rng.f32() < 0.2) {
             1 + rng.index(CHAMPION_AFFIXES.len()) as u8
         } else {
             0
@@ -658,14 +710,19 @@ pub(super) fn spawn_enemies(
                     + rng.range(0.0, 0.5)
                     + attempt as f32 * 0.7;
                 out = Vec3::new(a.cos(), 0.0, a.sin());
-                let raw = center_p + out * rng.range(1.5, 4.2);
+                // Blobs spread wider so a dozen bodies do not stand inside each other.
+                let spread = if pack.blob { 6.5 } else { 4.2 };
+                let raw = center_p + out * rng.range(1.5, spread);
                 if let Some(clear) = clear_ground_spot(&collision, &world, raw, radius_for(def)) {
                     at = clear;
                     break;
                 }
             }
             let leader = pack.elite && m == 0;
-            spawn_enemy_ex(&mut commands, &mut run, def, at, at + out, leader, id, champion, false);
+            let hp_mult = if pack.blob { BLOB_HP } else { 1.0 };
+            spawn_enemy_ex(
+                &mut commands, &mut run, def, at, at + out, leader, id, champion, false, hp_mult,
+            );
         }
         pack.spawned = true;
         pack.camp_id = Some(id);
@@ -690,7 +747,7 @@ pub(super) fn spawn_enemies(
                 let p = clear_ground_spot(&collision, &world, p, 0.8).unwrap_or(p);
                 let def = &roster.enemies[pool[rng.index(pool.len())]];
                 let champion = 1 + rng.index(CHAMPION_AFFIXES.len()) as u8;
-                spawn_enemy_ex(&mut commands, &mut run, def, p, hpos, false, camp, champion, false);
+                spawn_enemy_ex(&mut commands, &mut run, def, p, hpos, false, camp, champion, false, 1.0);
             }
             run.banner = Some((format!("{name} calls for help!"), 2.5));
         }
@@ -721,7 +778,7 @@ pub(super) fn spawn_enemies(
         let id = spawner.next_camp;
         spawner.next_camp += 1;
         let bdef = &roster.bosses[(run.tier.saturating_sub(1) as usize) % roster.bosses.len()];
-        spawn_enemy_ex(&mut commands, &mut run, bdef, bp, hpos, true, id, 0, true);
+        spawn_enemy_ex(&mut commands, &mut run, bdef, bp, hpos, true, id, 0, true, 1.0);
         for i in 0..2 {
             let def = &roster.enemies[pool[rng.index(pool.len())]];
             let out = if i == 0 { Vec3::X * 3.2 } else { Vec3::Z * 3.2 };
@@ -1346,5 +1403,28 @@ pub(super) fn foe_labels(
             node.left = Val::Px(p.x / s - 50.0);
             node.top = Val::Px(p.y / s - 8.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod density_tests {
+    use super::*;
+
+    #[test]
+    fn road_flow_is_dense_with_blobs_elites_and_breathers() {
+        let mut rng = Rng::default();
+        let len = 1500.0;
+        let plan = plan_groups(len, 0, &mut rng);
+        assert!(plan.len() >= 90, "about 2.5x the old 60-80 camps on a long road: {}", plan.len());
+        assert!(plan.iter().all(|g| g.at >= ROAD_LEAD_IN && g.at <= len - ROAD_BOSS_GAP));
+        assert!(plan.iter().all(|g| g.lateral.abs() <= 9.0));
+        assert!(plan.iter().filter(|g| g.blob).all(|g| (10..=14).contains(&g.count)));
+        assert!(plan.iter().filter(|g| g.elite).all(|g| g.count == 5 && !g.blob));
+        assert!(plan.iter().filter(|g| !g.blob && !g.elite).all(|g| (4..=8).contains(&g.count)));
+        assert!(plan.iter().any(|g| g.blob) && plan.iter().any(|g| g.elite));
+        let gaps: Vec<f32> = plan.windows(2).map(|w| w[1].at - w[0].at).collect();
+        assert!(gaps.iter().all(|g| *g >= 8.0), "groups never stack");
+        assert!(gaps.iter().any(|g| *g >= 38.0), "breathers exist");
+        assert!(plan_groups(40.0, 0, &mut rng).is_empty(), "a stub road holds no groups");
     }
 }

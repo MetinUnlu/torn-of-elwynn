@@ -621,7 +621,9 @@ pub(super) fn place_camera(
     let dt = time.delta_secs().min(0.1);
     // Multiplicative, so a notch moves as far by eye close in as far out; all the way down to an
     // over-the-shoulder view.
-    for w in wheel.read() {
+    // Local mod: the wheel belongs to the tree or the map while they are open.
+    let wheel_free = !matches!(phase.get(), Phase::SkillTree | Phase::WorldMap);
+    for w in wheel.read().filter(|_| wheel_free) {
         let notches = match w.unit {
             MouseScrollUnit::Line => w.y,
             MouseScrollUnit::Pixel => w.y * 0.02,

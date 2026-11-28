@@ -153,8 +153,10 @@ pub(super) fn combat_input(
         combat.target = None;
     }
     let playing = *phase.get() == Phase::Playing && run.dead_t.is_none();
+    // Shift+number drinks a potion (VISION 8.11): the skill keys stay quiet under Shift.
+    let shift = super::potions::shift_held(&keys);
     for (slot, code) in SLOT_KEYCODES.iter().enumerate() {
-        combat.held[slot] = playing && keys.pressed(*code);
+        combat.held[slot] = playing && !shift && keys.pressed(*code);
     }
     if !playing {
         return;

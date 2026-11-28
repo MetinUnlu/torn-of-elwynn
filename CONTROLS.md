@@ -10,6 +10,7 @@
 | Playing | **Space** | jump |
 | Playing | **E** | interact with Map Portal, Quartermaster Marcus, **Arcanist Lyra** (Support Gems), or Stash Chest |
 | Playing | **1 2 3 4 Q R** | cast the skill in skill slot 1-6; **hold** to keep casting it |
+| Playing | **Shift+1..5** | drink a potion from the belt (bottom-left); kills refill charges, town fills them |
 | Playing | **Tab** | target the nearest enemy; press again to cycle outward |
 | Playing | **left-click** an enemy | select it as your target (click empty ground to clear) |
 | Playing | **Z** | toggle Auto-cast (skills fire by themselves, the old survivor mode) |
@@ -19,6 +20,7 @@
 | Any | **G** | toggle the picture polish (`?grade=0` starts it off) |
 | Playing | **mouse wheel** | zoom, from over the shoulder out to 70 yd |
 | Playing | **right-drag** (camera unlocked) | swing and tilt the camera |
+| Playing | **M** | zone map: road, town, monster groups (red) and cleared ones (grey), boss, you; wheel zooms, drag pans |
 | Playing | **Esc** | pause |
 | Playing | **I** | **Inventory & 3D Paperdoll**: gear, live rotating character preview, stats, skills & Support Gem sockets, 24-slot bag |
 | Playing | **P** (or **K**) | **Passive Skill Tree**: 350-node pan-and-zoom skill tree (`Drag` to pan, `Scroll` to zoom) |

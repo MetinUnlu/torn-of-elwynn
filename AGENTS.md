@@ -291,6 +291,25 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 44. **Passive tree 2.0, first half** (`tree.rs`, VISION 8.10): overlap relaxation with a test, 1800 px
     canvas, 512-bit mask (`TREE_WORDS`), 21 PoE-style cluster wheels appended (181 -> 349 nodes).
 
+48. **Zone map** (`worldmap.rs`, VISION 8.7): `M` shows the zone's minimap tiles stitched in memory
+    with the road, town, groups (red/grey), boss, return point and hero; wheel zoom, drag pan.
+
+45. **Waypoints** (`waypoint.rs`, VISION 8.5): `E` at the Map Portal opens `Phase::Waypoint`: this
+    zone's road (or the return point, or the next tier) and travel to every zone that loads.
+    Travelling sets `Selection::stage`, clears the road and keeps the tier. Not seen in game yet.
+46. **Shop 2.0** (`town.rs`, VISION 8.9): restock on every town arrival (`Run::town_visits`), wares at
+    max(tier, hero level), a guaranteed Rare, a featured Epic at 2x, buyback of the last 6 sales,
+    gamble by slot (2% unique), "Sell Junk" for white and green gear.
+47. **Items 2.0, first half** (`items::roll_affixes`, VISION 8.8): up to 3 prefixes and 3 suffixes,
+    tiers T1-T5 gated by item level, `Item::tiers` saved as a 9th field, tooltips show "T2 prefix".
+
+49. **Real towns** (`town_scene::TownStyle`, `layout.rs`, VISION 8.4): `town_style real` and
+    `service <name> dx dy` layout lines. Elwynn's hub is now Goldshire's crossroads; Sentinel Hill
+    and Darkshire drop the camp props. NPC spots were read off the minimap, not seen in game.
+
+50. **Potion belt** (`potions.rs`, VISION 8.11): five potions on Shift+1..5 with charges from kills,
+    full in town; effects feed `Run::stats`. Belt bottom-left with charge bars and tooltips.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.
@@ -309,6 +328,18 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 
 ## Next steps
 
+0. **Playtest checklist for the 2026-11-28/29 batch** (built and unit-tested, none of it seen in a
+   window yet, because the owner was gaming):
+   - Goldshire hub (items 49): does any NPC or the portal stand inside a wall? Fix with the
+     `service <name> dx dy` lines in `mod-layouts/elwynn_forest.txt`, no rebuild needed.
+   - Manual combat (40): hold `1`, Tab through a pack, click a monster, `Z`; the gold "Target:"
+     label and the red flash when nothing is in reach.
+   - Trigger gems (41): socket Cast on Kill with Frost Nova and watch it fire on kills.
+   - Density (42): frame rate with a blob of 14 awake; does the road feel full but not a wall?
+   - `E` at the portal (45): the Waypoints screen; travel to Westfall mid-run (loading screen).
+   - Recall with `T`, then the portal's "Return to where you left" (43).
+   - `M` (48): the zone map; groups turning grey as they die.
+   - Shop (46), affix tiers in tooltips (47), potions on Shift+1..5 (50), the bigger tree (44).
 1. **Playtest** the new loot, forge, champion packs and saves by hand (the auto player never clicks).
 2. **Zone polish**: the six roads are traced; each zone could get its own town dressing (today every
    zone reuses the Northshire layout from `town_scene.rs`) and themed packs along the road.

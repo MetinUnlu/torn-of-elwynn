@@ -754,8 +754,10 @@ mod tests {
             let item = items::roll_gear_specific(&mut rng, 0.0, Slot::Weapon, 0, rarity);
             assert_eq!(item.rarity, rarity);
             assert!(!item.mods.is_empty());
-            // Implicit + one roll per rarity step, plus up to two specials (Rare and up).
-            assert!(item.mods.len() <= 1 + idx + 2);
+            // Local mod (VISION 8.8): implicit + up to 2 / 4 / 6 / 6 affixes + up to 0 / 1 / 1 / 2
+            // specials for Magic / Rare / Epic / Legendary.
+            let max = [1, 3, 6, 8, 9][idx.min(4)];
+            assert!(item.mods.len() <= max, "{rarity:?}: {}", item.mods.len());
         }
     }
 }

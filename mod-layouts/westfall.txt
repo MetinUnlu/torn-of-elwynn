@@ -1,7 +1,9 @@
 # Westfall: Sentinel Hill -> south road -> west to Moonbrook (Defias stronghold)
 # Traced on the stitched minimap (minimap_stitch example), WoW world coordinates.
 town_center -10533.3 975.0 41.6
-clear_radius -10533.3 975.0 30.0
+# Local mod (VISION 8.4): the real Sentinel Hill; only the services, no camp.
+town_style real
+clear_radius -10533.3 975.0 12.0
 
 road_packs 44
 road_wp -10654.2 1006.2

@@ -58,9 +58,27 @@ pub(super) struct ZoneLayout {
     pub encounters: Vec<([f32; 2], usize)>,
     /// Local mod: map Boss offset `(dx, dy)` at the end of the road.
     pub boss_offset: Option<[f32; 2]>,
+    /// Local mod (VISION 8.4): `town_style real` keeps the real town (no camp props), and
+    /// `service <name> dx dy` lines move the portal and the service NPCs.
+    pub real_town: bool,
+    pub services: Vec<(usize, [f32; 2])>,
 }
 
 impl ZoneLayout {
+    /// Local mod (VISION 8.4): how this zone's hub is dressed.
+    pub(super) fn town_style(&self) -> super::town_scene::TownStyle {
+        let mut style = super::town_scene::TownStyle {
+            real: self.real_town,
+            ..Default::default()
+        };
+        for &(k, [dx, dy]) in &self.services {
+            if let Some(slot) = style.services.get_mut(k) {
+                *slot = (dx, dy);
+            }
+        }
+        style
+    }
+
     /// Local mod: Town Sanctuary offset `(dx, dy)` (falls back to zone center when omitted).
     pub(super) fn effective_town(&self) -> [f32; 2] {
         self.town_offset.unwrap_or([0.0, 0.0])
@@ -254,6 +272,15 @@ pub(super) fn parse_layout(text: &str, map_id: u32, center: [f32; 3]) -> ZoneLay
             Some("town") if parts.len() >= 3 => {
                 if let (Ok(dx), Ok(dy)) = (parts[1].parse::<f32>(), parts[2].parse::<f32>()) {
                     out.town_offset = Some([dx, dy]);
+                }
+            }
+            Some("town_style") if parts.len() >= 2 => {
+                out.real_town = parts[1] == "real";
+            }
+            Some("service") if parts.len() >= 4 => {
+                let k = super::town_scene::SERVICE_NAMES.iter().position(|n| *n == parts[1]);
+                if let (Some(k), Ok(dx), Ok(dy)) = (k, parts[2].parse::<f32>(), parts[3].parse::<f32>()) {
+                    out.services.push((k, [dx, dy]));
                 }
             }
             Some("town_center") if parts.len() >= 4 => {
@@ -469,5 +496,32 @@ mod tests {
     fn zone_slug_formats_names() {
         assert_eq!(zone_slug("Elwynn Forest"), "elwynn_forest");
         assert_eq!(zone_slug("Gates of Ahn'Qiraj"), "gates_of_ahn_qiraj");
+    }
+}
+
+#[cfg(test)]
+mod town_style_tests {
+    use super::*;
+
+    #[test]
+    fn real_towns_parse_their_services() {
+        let l = parse_layout("town_style real\nservice merchant 3.5 -2\nservice nonsense 1 1\n", 0, [0.0; 3]);
+        let st = l.town_style();
+        assert!(st.real);
+        assert_eq!(st.services[1], (3.5, -2.0));
+        assert_eq!(st.services[0], super::super::town_scene::TownStyle::default().services[0]);
+        let camp = parse_layout("", 0, [0.0; 3]).town_style();
+        assert!(!camp.real);
+    }
+
+    #[test]
+    fn shipped_hubs_are_real_towns() {
+        for (name, text) in [
+            ("elwynn", ELWYNN_DEFAULT),
+            ("westfall", WESTFALL_DEFAULT),
+            ("duskwood", DUSKWOOD_DEFAULT),
+        ] {
+            assert!(parse_layout(text, 0, [0.0; 3]).real_town, "{name}");
+        }
     }
 }

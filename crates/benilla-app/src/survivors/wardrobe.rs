@@ -562,6 +562,7 @@ mod tests {
             mods: vec![],
             level: 1,
             item_level: 1,
+            tiers: vec![],
         });
         gear[items::Slot::Weapon.index()] = Some(items::Item {
             name: "Claymore".into(),
@@ -572,6 +573,7 @@ mod tests {
             mods: vec![],
             level: 1,
             item_level: 1,
+            tiers: vec![],
         });
         let pairs = visible_item_pairs(1, &gear);
         let head = pairs.iter().find(|p| p.0 == FIELD_PLAYER_VISIBLE_ITEM_1_CREATOR + 2).unwrap().1;

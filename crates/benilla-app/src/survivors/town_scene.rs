@@ -18,6 +18,43 @@ const GEM_VENDOR_OFF: (f32, f32) = (0.4, 6.4);
 const SMITH_OFF: (f32, f32) = (-5.0, -5.6);
 const TRAINER_OFF: (f32, f32) = (-2.4, 9.6);
 
+/// Local mod (VISION 8.4, Claude): how a zone's hub is dressed. A *real* town (Goldshire,
+/// Sentinel Hill, Darkshire) keeps its own buildings and streets: only the portal, the five
+/// services and the stash are placed, at offsets the zone's layout file may set
+/// (`service <portal|merchant|stash|gems|smith|trainer> dx dy`); the camp props and ambient
+/// townspeople are left out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct TownStyle {
+    pub real: bool,
+    /// Portal, merchant, stash, gem vendor, smith, trainer: `(dx, dy)` WoW yards from the centre.
+    pub services: [(f32, f32); 6],
+}
+
+impl Default for TownStyle {
+    fn default() -> Self {
+        Self {
+            real: false,
+            services: [PORTAL_OFF, MERCHANT_OFF, STASH_OFF, GEM_VENDOR_OFF, SMITH_OFF, TRAINER_OFF],
+        }
+    }
+}
+
+/// The service names a layout's `service` lines use, in [`TownStyle::services`] order.
+/// Local mod (VISION 8.4): the hub's name for the HUD: the real town where there is one.
+pub(super) fn town_name(map_name: &str) -> &'static str {
+    match map_name {
+        "Elwynn Forest" => "Goldshire",
+        "Westfall" => "Sentinel Hill",
+        "Duskwood" => "Darkshire",
+        "Gurubashi Arena" => "Stranglethorn Camp",
+        "Fire Plume Ridge" => "Un'Goro Camp",
+        "Gates of Ahn'Qiraj" => "Silithus Camp",
+        _ => "Town Sanctuary",
+    }
+}
+
+pub(super) const SERVICE_NAMES: [&str; 6] = ["portal", "merchant", "stash", "gems", "smith", "trainer"];
+
 /// Spawn a warm, lived-in medieval camp around Northshire Courtyard:
 /// open cobbled center at `(0, 0)`, flanked by an east Arcane Portal approach, SE Forge,
 /// North Market Stall, NW Camp Pavilion + Wagon + Stash, West fenced Training Yard,
@@ -31,12 +68,14 @@ pub(super) fn spawn_natural_town(
     tpos: Vec3,
     tw: [f32; 3],
     ty: f32,
+    style: &TownStyle,
 ) {
+    let [portal_off, merchant_off, stash_off, gem_off, smith_off, trainer_off] = style.services;
     let town_pt = |dx: f32, dy: f32| wow_to_bevy([tw[0] + dx, tw[1] + dy, ty]);
     let at = |dx: f32, dy: f32| ground_at(collision, world, town_pt(dx, dy), ty);
 
     // 1. East Portal Approach: glowing Arcane Portal angled cleanly toward camp & camera
-    let portal_pos = at(PORTAL_OFF.0, PORTAL_OFF.1);
+    let portal_pos = at(portal_off.0, portal_off.1);
     let portal = units::spawn_prop(commands, run.guid(), 1167, 0.17, portal_pos, 0.78);
     commands.entity(portal).insert((
         TownEntity,
@@ -54,7 +93,7 @@ pub(super) fn spawn_natural_town(
     let t_equip = wardrobe::npc_outfit_pairs(2106, 1883, 4470, 2198, 0, 859, 0);
 
     // Quartermaster Marcus under the North Market Stall
-    let merch_pos = at(MERCHANT_OFF.0, MERCHANT_OFF.1);
+    let merch_pos = at(merchant_off.0, merchant_off.1);
     let merch_yaw = yaw_toward(flat(tpos - merch_pos));
     let merch = units::spawn_player(
         commands,
@@ -85,7 +124,7 @@ pub(super) fn spawn_natural_town(
     ));
 
     // Arcanist Lyra by the Arcane Nook & Central Tables
-    let lyra_pos = at(GEM_VENDOR_OFF.0, GEM_VENDOR_OFF.1);
+    let lyra_pos = at(gem_off.0, gem_off.1);
     let lyra_yaw = yaw_toward(flat(tpos - lyra_pos));
     let lyra = units::spawn_player(
         commands,
@@ -116,7 +155,7 @@ pub(super) fn spawn_natural_town(
     ));
 
     // Stash Chest beside the NW Camp Pavilion & Wagon
-    let stash_pos = at(STASH_OFF.0, STASH_OFF.1);
+    let stash_pos = at(stash_off.0, stash_off.1);
     let stash_yaw = yaw_toward(flat(tpos - stash_pos));
     let stash = units::spawn_prop(commands, run.guid(), 51, 0.30, stash_pos, stash_yaw);
     commands.entity(stash).insert((
@@ -128,7 +167,7 @@ pub(super) fn spawn_natural_town(
     ));
 
     // Smith Argus at the SE Forge & Anvil
-    let smith_pos = at(SMITH_OFF.0, SMITH_OFF.1);
+    let smith_pos = at(smith_off.0, smith_off.1);
     let smith_yaw = yaw_toward(flat(tpos - smith_pos));
     let smith = units::spawn_player(
         commands,
@@ -159,7 +198,7 @@ pub(super) fn spawn_natural_town(
     ));
 
     // Brother Sammuel at the West Training Yard
-    let trainer_pos = at(TRAINER_OFF.0, TRAINER_OFF.1);
+    let trainer_pos = at(trainer_off.0, trainer_off.1);
     let trainer_yaw = yaw_toward(flat(tpos - trainer_pos));
     let trainer = units::spawn_player(
         commands,
@@ -188,6 +227,11 @@ pub(super) fn spawn_natural_town(
             radius: 4.5,
         },
     ));
+
+    // Local mod (VISION 8.4): a real town keeps its own streets; no camp around the services.
+    if style.real {
+        return;
+    }
 
     // 3. Natural Medieval Camp Scenery Props `(display, dx, dy, scale, yaw)`
     let props: &[(u32, f32, f32, f32, f32)] = &[

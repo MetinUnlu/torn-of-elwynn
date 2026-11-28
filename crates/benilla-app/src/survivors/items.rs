@@ -285,6 +285,9 @@ pub(super) struct Item {
     pub level: u8,
     /// Local mod: item level (used for temporary stat scaling).
     pub item_level: u32,
+    /// Local mod (VISION 8.8): each bonus's affix tier, parallel to `mods`: 1 (best) to 5, or 0
+    /// for the implicit, specials and fixed (unique) bonuses. Shorter than `mods` on old saves.
+    pub tiers: Vec<u8>,
 }
 
 impl Item {
@@ -298,6 +301,7 @@ impl Item {
             mods: Vec::new(),
             level,
             item_level: 1,
+            tiers: Vec::new(),
         }
     }
 
@@ -311,6 +315,7 @@ impl Item {
             mods: Vec::new(),
             level: 1,
             item_level: 1,
+            tiers: Vec::new(),
         }
     }
 
@@ -900,52 +905,121 @@ pub(super) fn roll_gear(rng: &mut Rng, elapsed: f32, boss: bool) -> Item {
     roll_gear_specific(rng, elapsed, slot, base_idx, rarity)
 }
 
-/// Local mod: a fresh set of bonuses for a slot at an item level and rarity: the slot's implicit,
-/// the rarity's extra rolls, then the specials. Drops, the forge and the merchant all share it.
-pub(super) fn roll_mods(rng: &mut Rng, ilvl: u32, slot: Slot, rarity: Rarity) -> Vec<(Stat, f32)> {
-    let r_mult = rarity_multiplier(rarity);
-    // TEMPORARY SCALING: linear per-ilvl boost paired with rarity multiplier.
-    let lv_mult = 1.0 + 0.14 * (ilvl.saturating_sub(1) as f32);
-    let roll = |rng: &mut Rng, stat: Stat| {
-        let (lo, hi) = roll_range(stat);
-        // Whole-number specials never scale; the other specials scale gently with rarity.
-        if matches!(stat, Stat::SkillLevels | Stat::Projectiles) {
-            return lo;
-        }
-        let mult = if SPECIALS.contains(&stat) {
-            if scales_with_level(stat) {
-                lv_mult.sqrt() * r_mult.sqrt()
-            } else {
-                r_mult.sqrt()
-            }
-        } else if scales_with_level(stat) {
-            lv_mult * r_mult
-        } else {
-            r_mult
-        };
-        rng.range(lo, hi) * mult
-    };
-    let mut mods = vec![(slot.implicit(), roll(rng, slot.implicit()))];
-    let extra = match rarity {
-        Rarity::Common => 0,
-        Rarity::Uncommon => 1,
-        Rarity::Rare => 2,
-        Rarity::Epic => 3,
-        Rarity::Legendary => 4,
-    };
-    for k in 0..extra {
-        let stat = if k % 2 == 0 {
-            PRIMARY_AND_AMP_STATS[rng.index(PRIMARY_AND_AMP_STATS.len())]
-        } else {
-            SECONDARY_AND_AMP_STATS[rng.index(SECONDARY_AND_AMP_STATS.len())]
-        };
-        let v = roll(rng, stat);
-        match mods.iter_mut().find(|(s, _)| *s == stat) {
-            Some(m) => m.1 += v,
-            None => mods.push((stat, v)),
-        }
+/// Local mod (VISION 8.8): which side of an item a bonus lives on. Power, life and defences are
+/// prefixes; speed, crit, reach and the like are suffixes (PoE's split).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Side {
+    Prefix,
+    Suffix,
+}
+
+pub(super) fn affix_side(stat: Stat) -> Option<Side> {
+    if PRIMARY_AND_AMP_STATS.contains(&stat) {
+        Some(Side::Prefix)
+    } else if SECONDARY_AND_AMP_STATS.contains(&stat) {
+        Some(Side::Suffix)
+    } else {
+        None
     }
-    // Local mod: specials. Rare half the time, Epic once, Legendary twice.
+}
+
+/// Value multiplier of each tier, T1 first; T5 matches an old Magic roll, T1 beats an old Epic.
+const TIER_MULT: [f32; 5] = [2.4, 1.9, 1.5, 1.2, 0.9];
+/// The item level each tier first appears at, T1 first.
+const TIER_ILVL: [u32; 5] = [36, 24, 14, 6, 1];
+/// Rolling weights, T1 first: low tiers are common, T1 is a find.
+const TIER_WEIGHT: [f32; 5] = [1.5, 3.0, 5.0, 8.0, 10.0];
+/// At most this many prefixes and this many suffixes.
+pub(super) const MAX_PER_SIDE: usize = 3;
+
+/// The best tier (1-5) an item of this level can roll.
+pub(super) fn best_tier(ilvl: u32) -> u8 {
+    (0..5).find(|&k| ilvl >= TIER_ILVL[k]).map_or(5, |k| k as u8 + 1)
+}
+
+fn roll_tier(rng: &mut Rng, ilvl: u32) -> u8 {
+    let best = usize::from(best_tier(ilvl)) - 1;
+    let total: f32 = TIER_WEIGHT[best..].iter().sum();
+    let mut r = rng.f32() * total;
+    for (k, w) in TIER_WEIGHT.iter().enumerate().skip(best) {
+        if r < *w {
+            return k as u8 + 1;
+        }
+        r -= w;
+    }
+    5
+}
+
+/// How many affixes each rarity rolls: (min, max). Magic keeps one per side.
+fn affix_count(rarity: Rarity) -> (usize, usize) {
+    match rarity {
+        Rarity::Common => (0, 0),
+        Rarity::Uncommon => (1, 2),
+        Rarity::Rare => (3, 4),
+        Rarity::Epic => (4, 6),
+        Rarity::Legendary => (6, 6),
+    }
+}
+
+/// Local mod (VISION 8.8): the implicit, then up to three prefixes and three suffixes with tiers
+/// gated by item level (prefixes first, then suffixes), then the specials. Epic guarantees one
+/// affix at the best two tiers the item level allows.
+pub(super) fn roll_affixes(
+    rng: &mut Rng,
+    ilvl: u32,
+    slot: Slot,
+    rarity: Rarity,
+) -> (Vec<(Stat, f32)>, Vec<u8>) {
+    let lv_mult = 1.0 + 0.14 * (ilvl.saturating_sub(1) as f32);
+    let implicit = slot.implicit();
+    let (lo, hi) = roll_range(implicit);
+    let imp_mult = if scales_with_level(implicit) { lv_mult } else { 1.0 };
+    let mut mods = vec![(implicit, rng.range(lo, hi) * imp_mult * rarity_multiplier(rarity).sqrt())];
+    let mut tiers = vec![0u8];
+
+    let (min, max) = affix_count(rarity);
+    let n = min + rng.index(max - min + 1);
+    let per_side = if rarity == Rarity::Uncommon { 1 } else { MAX_PER_SIDE };
+    let mut picked: Vec<(Side, Stat, u8, f32)> = Vec::new();
+    for k in 0..n {
+        let count = |side: Side, v: &[(Side, Stat, u8, f32)]| v.iter().filter(|a| a.0 == side).count();
+        let room: Vec<Side> = [Side::Prefix, Side::Suffix]
+            .into_iter()
+            .filter(|&sd| count(sd, &picked) < per_side)
+            .collect();
+        if room.is_empty() {
+            break;
+        }
+        let side = room[rng.index(room.len())];
+        let pool: &[Stat] = match side {
+            Side::Prefix => &PRIMARY_AND_AMP_STATS,
+            Side::Suffix => &SECONDARY_AND_AMP_STATS,
+        };
+        let free: Vec<Stat> = pool
+            .iter()
+            .copied()
+            .filter(|s| *s != implicit && !picked.iter().any(|a| a.1 == *s))
+            .collect();
+        if free.is_empty() {
+            continue;
+        }
+        let stat = free[rng.index(free.len())];
+        let mut tier = roll_tier(rng, ilvl);
+        // Epic: the first affix is at one of the two best tiers this item level allows.
+        if rarity == Rarity::Epic && k == 0 {
+            tier = (best_tier(ilvl) + u8::from(rng.f32() < 0.5)).min(5);
+        }
+        let (lo, hi) = roll_range(stat);
+        let lv = if scales_with_level(stat) { lv_mult } else { 1.0 };
+        let v = rng.range(lo, hi) * TIER_MULT[usize::from(tier) - 1] * lv;
+        picked.push((side, stat, tier, v));
+    }
+    picked.sort_by_key(|a| (a.0 == Side::Suffix, a.2));
+    for (_, stat, tier, v) in picked {
+        mods.push((stat, v));
+        tiers.push(tier);
+    }
+    // Specials: Rare half the time, Epic once, Legendary twice (unranked).
     let specials = match rarity {
         Rarity::Rare => usize::from(rng.f32() < 0.5),
         Rarity::Epic => 1,
@@ -957,10 +1031,17 @@ pub(super) fn roll_mods(rng: &mut Rng, ilvl: u32, slot: Slot, rarity: Rarity) ->
         if mods.iter().any(|(s, _)| *s == stat) {
             continue;
         }
-        let v = roll(rng, stat);
+        let (lo, hi) = roll_range(stat);
+        let v = if matches!(stat, Stat::SkillLevels | Stat::Projectiles) {
+            lo
+        } else {
+            let lv = if scales_with_level(stat) { lv_mult.sqrt() } else { 1.0 };
+            rng.range(lo, hi) * lv * rarity_multiplier(rarity).sqrt()
+        };
         mods.push((stat, v));
+        tiers.push(0);
     }
-    mods
+    (mods, tiers)
 }
 
 /// Local mod: roll gear for an explicit item level (drops, quartermaster, admin).
@@ -972,7 +1053,7 @@ pub(super) fn roll_gear_for_level(
     rarity: Rarity,
 ) -> Item {
     let ilvl = item_level.max(1);
-    let mods = roll_mods(rng, ilvl, slot, rarity);
+    let (mods, tiers) = roll_affixes(rng, ilvl, slot, rarity);
     let bases = slot.bases();
     let idx = base_idx.min(bases.len().saturating_sub(1));
     let (base, icons) = bases[idx];
@@ -1001,6 +1082,7 @@ pub(super) fn roll_gear_for_level(
         mods,
         level: 1,
         item_level: ilvl,
+        tiers,
     }
 }
 
@@ -1090,14 +1172,14 @@ pub(super) fn craft(rng: &mut Rng, it: &mut Item, what: Craft) {
     let ItemKind::Gear(slot) = it.kind else { return };
     let ilvl = it.item_level.max(1);
     match what {
-        Craft::Reforge => it.mods = roll_mods(rng, ilvl, slot, it.rarity),
+        Craft::Reforge => (it.mods, it.tiers) = roll_affixes(rng, ilvl, slot, it.rarity),
         Craft::Upgrade => {
             it.rarity = match it.rarity {
                 Rarity::Common => Rarity::Uncommon,
                 Rarity::Uncommon => Rarity::Rare,
                 _ => Rarity::Epic,
             };
-            it.mods = roll_mods(rng, ilvl, slot, it.rarity);
+            (it.mods, it.tiers) = roll_affixes(rng, ilvl, slot, it.rarity);
         }
         Craft::Imbue => {
             for _ in 0..12 {
@@ -1111,7 +1193,9 @@ pub(super) fn craft(rng: &mut Rng, it: &mut Item, what: Craft) {
                 } else {
                     rng.range(lo, hi) * rarity_multiplier(it.rarity).sqrt()
                 };
+                it.tiers.resize(it.mods.len(), 0);
                 it.mods.push((stat, v));
+                it.tiers.push(0);
                 break;
             }
         }
@@ -1367,6 +1451,7 @@ pub(super) fn roll_unique(rng: &mut Rng, item_level: u32) -> Item {
         mods,
         level: 1,
         item_level: item_level.max(1),
+        tiers: Vec::new(),
     }
 }
 
@@ -1548,10 +1633,16 @@ pub(super) struct Labeled;
 
 fn label_for(it: &Item, spells: Option<&crate::ui_action::Spells>) -> Option<(String, Color)> {
     match it.kind {
-        ItemKind::Gear(_) => match it.rarity {
-            Rarity::Common | Rarity::Uncommon => None,
-            r => Some((it.name.clone(), r.color())),
-        },
+        // Local mod (VISION 8.12): white and green gear stay unlabelled unless they carry a T1
+        // affix, which is called out on the ground ("T1  Runed Boots of the Bear").
+        ItemKind::Gear(_) => {
+            let t1 = it.tiers.contains(&1);
+            match it.rarity {
+                Rarity::Common | Rarity::Uncommon if !t1 => None,
+                r if t1 => Some((format!("T1  {}", it.name), r.color())),
+                r => Some((it.name.clone(), r.color())),
+            }
+        }
         ItemKind::Skill(_) => Some((
             format!("Skill: {}", item_name(it, spells)),
             Color::srgb(0.35, 0.85, 1.0),
@@ -1614,5 +1705,65 @@ pub(super) fn loot_labels(
             node.left = Val::Px(p.x / s - 60.0);
             node.top = Val::Px(p.y / s - 10.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod affix_tests {
+    use super::*;
+
+    #[test]
+    fn affixes_respect_sides_tiers_and_item_level() {
+        let mut rng = Rng::default();
+        for _ in 0..400 {
+            for &slot in &Slot::ALL {
+                for (rarity, lo, hi) in [
+                    (Rarity::Common, 0, 0),
+                    (Rarity::Uncommon, 1, 2),
+                    (Rarity::Rare, 3, 4),
+                    (Rarity::Epic, 4, 6),
+                ] {
+                    let ilvl = 1 + rng.index(50) as u32;
+                    let (mods, tiers) = roll_affixes(&mut rng, ilvl, slot, rarity);
+                    assert_eq!(mods.len(), tiers.len());
+                    let ranked: Vec<(Stat, u8)> = mods
+                        .iter()
+                        .zip(&tiers)
+                        .filter(|(_, t)| **t > 0)
+                        .map(|(m, t)| (m.0, *t))
+                        .collect();
+                    assert!(ranked.len() <= hi && (lo == 0 || !ranked.is_empty()), "{rarity:?}");
+                    let side = |sd| ranked.iter().filter(|(s, _)| affix_side(*s) == Some(sd)).count();
+                    let cap = if rarity == Rarity::Uncommon { 1 } else { MAX_PER_SIDE };
+                    assert!(side(Side::Prefix) <= cap && side(Side::Suffix) <= cap);
+                    assert!(ranked.iter().all(|(_, t)| *t >= best_tier(ilvl) && *t <= 5));
+                    let mut seen: Vec<Stat> = mods.iter().map(|m| m.0).collect();
+                    seen.sort_by_key(|s| format!("{s:?}"));
+                    seen.dedup();
+                    assert_eq!(seen.len(), mods.len(), "no stat twice");
+                    if rarity == Rarity::Epic {
+                        assert!(ranked.iter().any(|(_, t)| *t <= best_tier(ilvl) + 1));
+                    }
+                }
+            }
+        }
+        assert_eq!(best_tier(1), 5);
+        assert_eq!(best_tier(40), 1);
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+
+    #[test]
+    fn a_t1_affix_earns_a_label_even_on_magic_gear() {
+        let mut rng = Rng::default();
+        let mut it = roll_gear_for_level(&mut rng, 40, Slot::Feet, 0, Rarity::Uncommon);
+        it.tiers = vec![0, 3];
+        assert!(label_for(&it, None).is_none(), "plain magic boots stay quiet");
+        it.tiers = vec![0, 1];
+        let (text, _) = label_for(&it, None).expect("a T1 label");
+        assert!(text.starts_with("T1"));
     }
 }

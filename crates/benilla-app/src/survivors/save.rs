@@ -88,15 +88,18 @@ fn encode_item(it: &Item) -> String {
     };
     let mods: Vec<String> = it.mods.iter().map(|(s, v)| format!("{s:?}={v}")).collect();
     // Tabs separate fields, so names and paths may hold spaces.
+    // Local mod (VISION 8.8): a ninth field holds the affix tiers; older saves have none.
+    let tiers: Vec<String> = it.tiers.iter().map(|t| t.to_string()).collect();
     format!(
-        "{kind}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}",
+        "{kind}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
         it.rarity,
         it.item_level,
         it.level,
         it.display,
         it.icon,
         it.name.replace('\t', " "),
-        mods.join(",")
+        mods.join(","),
+        tiers.join(",")
     )
 }
 
@@ -134,6 +137,10 @@ fn decode_item(text: &str) -> Option<Item> {
         mods,
         level: f[3].parse().unwrap_or(1),
         item_level: f[2].parse().unwrap_or(1),
+        tiers: f
+            .get(8)
+            .map(|t| t.split(',').filter_map(|x| x.parse().ok()).collect())
+            .unwrap_or_default(),
     })
 }
 

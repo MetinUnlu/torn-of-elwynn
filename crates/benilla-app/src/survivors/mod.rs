@@ -22,6 +22,7 @@ mod layout;
 mod menu;
 mod minimap;
 mod mobility;
+mod potions;
 mod save;
 mod sheet;
 mod town;
@@ -30,6 +31,7 @@ mod tree;
 mod units;
 mod wardrobe;
 mod waypoint;
+mod worldmap;
 
 use benilla_world::schedule::WorldStage;
 use bevy::prelude::*;
@@ -180,6 +182,25 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(OnEnter(Phase::Stash), pause)
             .add_systems(OnEnter(Phase::Forge), pause)
             .add_systems(OnEnter(Phase::Waypoint), pause)
+            .add_systems(OnEnter(Phase::WorldMap), pause)
+            .add_systems(Startup, potions::setup_belt.after(hud::setup_hud))
+            .add_systems(
+                Update,
+                (potions::use_potions, potions::refresh_belt)
+                    .chain()
+                    .after(WorldStage::Input),
+            )
+            .add_systems(Startup, worldmap::setup_world_map)
+            .add_systems(
+                Update,
+                (
+                    worldmap::world_map_keys,
+                    worldmap::build_world_map,
+                    worldmap::update_world_map,
+                )
+                    .chain()
+                    .after(hud::keys),
+            )
             .init_resource::<waypoint::ZoneList>()
             .add_systems(Startup, waypoint::setup_waypoints)
             .add_systems(
@@ -310,6 +331,8 @@ pub(super) enum Phase {
     Forge,
     /// Local mod: the Map Portal's waypoint screen (`E`), the run paused.
     Waypoint,
+    /// Local mod: the zone map (`M`), the run paused.
+    WorldMap,
 }
 
 /// Local mod: whether the hero is in the safe Town Sanctuary or pushing a linear Road Tier.
@@ -510,6 +533,9 @@ pub(super) struct Run {
     pub return_point: Option<Vec3>,
     /// Local mod (VISION 8.9): arrivals in town; the merchant restocks on each one.
     pub town_visits: u32,
+    /// Local mod (VISION 8.11): potion belt charges, and seconds left on each potion's effect.
+    pub potion_charges: [f32; 5],
+    pub potion_t: [f32; 5],
 }
 
 impl Default for Run {
@@ -559,6 +585,8 @@ impl Default for Run {
             road_seeded: false,
             return_point: None,
             town_visits: 0,
+            potion_charges: potions::full(),
+            potion_t: [0.0; 5],
             road_boss_slain: false,
         }
     }
@@ -652,6 +680,8 @@ impl Run {
         s.shadow_amp += elem;
         s.holy_amp += elem;
         s.nature_amp += elem;
+        // Local mod (VISION 8.11): active potions last, so their multipliers see everything.
+        potions::apply(&mut s, &self.potion_t);
         s
     }
 

@@ -364,7 +364,10 @@ pub(super) fn recall_to_town(
     run.town_visits += 1;
     run.hp = run.stats().max_hp;
     run.dead_t = None;
-    run.banner = Some(("Returned to Town Sanctuary".into(), 2.5));
+    run.banner = Some((
+        format!("Returned to {}", super::town_scene::town_name(data::MAPS[stage].name)),
+        2.5,
+    ));
 }
 
 pub(super) fn ground_at(
@@ -408,6 +411,11 @@ pub(super) fn sync_town_entities(
                     .by_map
                     .get(stage)
                     .map_or(map.center, |l| l.effective_town_world(map.center));
+                let style = layouts
+                    .by_map
+                    .get(stage)
+                    .map(|l| l.town_style())
+                    .unwrap_or_default();
                 super::town_scene::spawn_natural_town(
                     &mut commands,
                     &mut run,
@@ -416,6 +424,7 @@ pub(super) fn sync_town_entities(
                     tpos,
                     tw,
                     ty,
+                    &style,
                 );
                 *spawned_stage = Some(stage);
             }

@@ -1,9 +1,18 @@
 # Elwynn Forest — Separate Northshire Sanctuary + 68-Pack Elwynn Highway
 # Coordinates are WoW world coords or offsets relative to map center `[-9548.5, 115.0, 60.0]`.
 #
-# Town Sanctuary is isolated in Northshire Abbey Courtyard (`Azeroth_32_48`), ~700 yd NE of the road.
-town_center -8925.0 -122.0 82.0
-clear_radius -8925.0 -122.0 34.0
+# Local mod (VISION 8.4): the hub is the real Goldshire, at its crossroads between the Lion's
+# Pride Inn (east) and the smithy (west); read off the stitched minimap. The services stand on the
+# open road and verge within ~11 yd; move any of them here if one stands in a wall.
+town_center -9462.0 58.0 57.0
+town_style real
+clear_radius -9462.0 58.0 9.0
+service portal 12.0 0.0
+service merchant -1.0 -9.0
+service gems 7.0 -7.0
+service stash -7.0 -6.0
+service smith 1.0 11.0
+service trainer -8.0 6.0
 
 # Clear overhanging canopy/rocks around Northshire Sanctuary & Road Trailhead
 clear_radius -9548.5 115.0 18.0

@@ -19,6 +19,11 @@
 - **Files Claude is editing next**: `enemies.rs` (champion packs), `items.rs`, new `save.rs`, and one-line hooks in `mod.rs` (a `mod save;` line and system registration). Claude will not touch `town_scene.rs` or the prop block in `town.rs`.
 - **Cargo**: Claude checks `Get-Process cargo,rustc` before building and builds only `--profile play`.
 
+### Claude, 2026-11-29
+- With Antigravity idle, Claude made one small change in `town_scene.rs`: `spawn_natural_town`
+  takes a `TownStyle` (service offsets, and `real` to skip the camp props and townspeople for real
+  towns such as Goldshire). The camp layout itself is unchanged and still used where `real` is off.
+
 ## Guidance for Coordination
 - Keep any new `town.rs` UI / shop / crafting logic in `town.rs` (outside `sync_town_entities`'s prop block) or `forge.rs`, and add any new visual props inside `town_scene.rs` if needed.
 - Always check `Get-Process cargo,rustc` before running `cargo build --profile play` so builds don't fight over Cargo's lock on `target\play\`.

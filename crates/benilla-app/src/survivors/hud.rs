@@ -170,6 +170,8 @@ pub(super) enum TipFor {
     Merchant(usize),
     Stash(usize),
     Support(super::gems::SupportKind),
+    /// Local mod: a potion belt slot.
+    Potion(usize),
 }
 
 /// The one `GameTooltip`, and the column its lines go in.
@@ -1005,7 +1007,10 @@ pub(super) fn start_run(run: &mut Run, selection: &mut Selection) -> bool {
     run.sync_abilities();
     run.hp = run.stats().max_hp;
     run.banner = Some((
-        "Northshire Sanctuary — Talk to Marcus or Arcanist Lyra (E), check Stash (E), or enter Map Portal (E)".into(),
+        format!(
+            "{} — Talk to Marcus or Arcanist Lyra (E), check Stash (E), or use the Map Portal (E). M: map",
+            super::town_scene::town_name(selection.stage_def().name)
+        ),
         5.5,
     ));
     run.version += 1;
@@ -1258,7 +1263,8 @@ pub(super) fn keys(
         | Phase::GemVendor
         | Phase::Stash
         | Phase::Forge
-        | Phase::Waypoint => {}
+        | Phase::Waypoint
+        | Phase::WorldMap => {}
         Phase::GameOver => {
             if keys.just_pressed(KeyCode::Enter) {
                 next.set(Phase::Menu);
@@ -1443,7 +1449,7 @@ pub(super) fn refresh_hud(
     }
     let alive = enemies.iter().filter(|e| !e.dead).count();
     let header = match run.area {
-        AreaMode::Town => "Northshire Sanctuary (Town)".into(),
+        AreaMode::Town => format!("{} (Town)", super::town_scene::town_name(selection.stage_def().name)),
         AreaMode::Road { tier } if run.road_boss_slain => {
             format!("{} T{tier}  —  Boss Slain! Enter Exit Portal", selection.stage_def().name)
         }
@@ -2356,10 +2362,28 @@ fn item_tip(
             let mut l = vec![TipLine::new(it.name.clone(), it.rarity.color())
                 .header()
                 .right(format!("{} • iLvl {}", slot.label(), it.item_level), Color::WHITE)];
-            for &(stat, v) in &it.mods {
+            for (k, &(stat, v)) in it.mods.iter().enumerate() {
                 // Local mod: a unique's price (negative) in red.
                 let c = if v < 0.0 { Color::srgb(1.0, 0.35, 0.35) } else { Color::srgb(0.12, 1.0, 0.0) };
-                l.push(TipLine::new(super::items::mod_text(stat, v), c));
+                // Local mod (VISION 8.8): "(T2 prefix)" on the right; T1 orange, T2 purple.
+                let tier = it.tiers.get(k).copied().unwrap_or(0);
+                let mut line = TipLine::new(super::items::mod_text(stat, v), c);
+                if tier > 0 {
+                    let side = match super::items::affix_side(stat) {
+                        Some(super::items::Side::Prefix) => "prefix",
+                        Some(super::items::Side::Suffix) => "suffix",
+                        None => "affix",
+                    };
+                    let tc = match tier {
+                        1 => Color::srgb(1.0, 0.55, 0.15),
+                        2 => Color::srgb(0.75, 0.45, 1.0),
+                        _ => Color::srgb(0.6, 0.6, 0.6),
+                    };
+                    line = line.right(format!("T{tier} {side}"), tc);
+                } else if k == 0 {
+                    line = line.right("implicit".to_string(), Color::srgb(0.6, 0.6, 0.6));
+                }
+                l.push(line);
             }
             l
         }
@@ -2663,8 +2687,24 @@ pub(super) fn icon_tooltip(
                 "Click: slot or rank up",
             ))
         }
+        TipFor::Potion(k) => super::potions::BELT.get(k).map(|p| {
+            vec![
+                TipLine::new(p.name, Color::srgb(1.0, 0.82, 0.25))
+                    .header()
+                    .right(format!("Shift+{}", k + 1), Color::WHITE),
+                TipLine::new(p.summary, Color::srgb(0.12, 1.0, 0.0)),
+                TipLine::new(
+                    format!(
+                        "Charges {:.0} / {:.0}, {:.0} per use. Kills refill it; town fills it.",
+                        run.potion_charges[k], p.max, p.cost
+                    ),
+                    TIP_GREY,
+                ),
+            ]
+        }),
         TipFor::Merchant(i) => merchant.items.get(i).cloned().flatten().map(|it| {
-            let price = super::town::item_price(&it);
+            // Local mod: the featured ware's premium shows in its tooltip too.
+            let price = merchant.price(i, &it);
             let hint = format!("Click: buy for {price} gold");
             item_tip(&it, &stats, spells.as_deref(), &hint)
         }),

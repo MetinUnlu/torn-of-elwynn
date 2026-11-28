@@ -261,7 +261,7 @@ blobs stand in a wider ring (6.5 yd) so a dozen bodies do not overlap. Five grou
 tick. A unit test checks counts, spacing, breathers and lateral bounds. Not yet watched in game:
 the frame rate with ~50 awake monsters is the thing to check first.
 
-### 8.4 Real WoW Towns as Hubs  **[designed]**
+### 8.4 Real WoW Towns as Hubs  **[building]** (Goldshire, Sentinel Hill, Darkshire)
 
 **Why.** Azeroth already has iconic, lived-in towns. A tent camp in Northshire cannot compete with
 the real Goldshire inn, the real Sentinel Hill tower or Darkshire's lamp-lit square, and using them
@@ -286,7 +286,19 @@ The safe radius covers the town; monsters never spawn inside it.
 **Verify.** Stitched-map check of each hub point (dry, open, on a street) before shipping; a
 screenshot per hub when windows are allowed.
 
-### 8.5 Waypoint Portal Menu  **[designed]**
+**As built (first half).** A layout line `town_style real` makes a zone's hub a real town: only the
+Map Portal, the five service NPCs and the stash are placed (`town_scene::TownStyle`), with no camp
+props and no ambient townspeople, and the doodad clearing shrinks to 9-12 yd so the town keeps its
+own lamps and carts. `service <portal|merchant|stash|gems|smith|trainer> dx dy` lines move any of
+them (WoW yards from the centre), so a misplaced NPC is fixed in the text file, no code. Elwynn's
+hub moved from the Northshire camp to **Goldshire's crossroads** (read off the stitched minimap:
+the Lion's Pride Inn ~13 yd east, the smithy ~19 yd west; Smith Argus stands by the real smithy,
+Marcus by the inn door). Sentinel Hill and Darkshire already sat in their towns and now drop the
+camp. The HUD names the hub ("Goldshire (Town)"). **Not yet seen in game:** the first thing to
+check with windows allowed is that no NPC stands inside a wall; the three remaining zones keep
+the camp until their towns are picked.
+
+### 8.5 Waypoint Portal Menu  **[shipped]** (`waypoint.rs`)
 
 **Why.** Today the Map Portal sends you to *the* road of the current zone. A waypoint menu turns the
 portal into a world hub and makes the six zones feel like one game.
@@ -297,6 +309,15 @@ lock if you have never been there. Below: *"Return to the road"* (§8.6) when a 
 Clicking a zone travels there (loading screen) and drops you in that zone's hub; its own Map
 Portal then starts its road. Unlocking: a zone unlocks when you first select it from the title
 screen or when the previous zone's boss falls.
+
+**As built.** `Phase::Waypoint` (paused, `Esc`/`E` closes) with two sections. *This zone*: one row
+that names where it goes, "Enter the road: Westfall, Tier 3", "Return to where you left ..."
+(§8.6) or "Onward: ..., Tier 4" after the boss. *Travel*: every other zone whose centre tile is in
+the Data folder (the menu's own `zone_available` check), with its region. Travelling clears the
+old road, keeps the tier (it is the character's progress), sets `Selection::stage` so the world
+loads the new zone, and the hero lands in its town. Locks are left out for now: with only six
+zones that load, every one is open. Not yet seen in game: the loading screen mid-run is the thing
+to check.
 
 ### 8.6 Town Portal: Return Where You Left  **[shipped]** (`town.rs`)
 
@@ -319,7 +340,7 @@ road start. It is not saved across sessions on purpose: a fresh session re-plans
 old spot would point at a road whose groups were never cleared. The portal menu (§8.5) will list
 it as its own row.
 
-### 8.7 World Map (`M`)  **[designed]**
+### 8.7 World Map (`M`)  **[shipped]** (`worldmap.rs`; route notes still to do)
 
 **Why.** You asked for openable maps so routes can be planned and new roads proposed. A map also
 makes the road legible: where am I, where is the boss, where did I die.
@@ -331,7 +352,19 @@ the hero as an arrow, the return point as a blue portal. Mouse wheel zooms, drag
 the corner. (Later: a "route note" mode to draw a proposed road and save it to
 `mod-layouts/notes/<zone>.txt` for the owner to share ideas.)
 
-### 8.8 Items 2.0: PoE-style Prefixes, Suffixes and Tiers  **[designed]**
+**As built.** `M` opens `Phase::WorldMap` (paused; `M`/`Esc` closes). On first open in a zone,
+`build_world_map` finds the tile window around the road, town and boss (160 yd padding, at most
+8x8 tiles), decodes each tile through `md5translate.trs` exactly as the minimap does, darkens it
+slightly so the marks read, and burns the road into the picture (gold over a dark outline). The
+picture lives only in memory: nothing is written to disk, so no Blizzard art leaves the MPQs.
+Four times a second the live marks are drawn over a copy: the town (blue), every planned group
+from `Spawner::packs` (red while it stands, grey once cleared; elites and blobs bigger), the boss
+(orange, gone once slain), the return point (blue ring) and the hero (white). Wheel zooms around
+the centre (0.2x-3x), left-drag pans; a legend sits top-left. A unit test checks the tile window
+and pixel mapping (east is right). Next: route notes, and the cursor's yard position for
+proposing roads.
+
+### 8.8 Items 2.0: PoE-style Prefixes, Suffixes and Tiers  **[building]** (affixes and tiers shipped)
 
 **Why.** Today an item is "one implicit plus N random stats". PoE's itemisation is satisfying because
 each item reads as a puzzle: up to **three prefixes and three suffixes**, each from a pool for that
@@ -351,7 +384,18 @@ craft the missing suffix.
 - The forge's crafts become PoE-like: *Reforge* (reroll all), *Augment* (add one affix if space),
   *Annul* (remove a random affix), using the orbs.
 
-### 8.9 Shop 2.0  **[designed]**
+**As built (first half).** `items::roll_affixes` replaces the old roller. Prefixes are power, life
+and defences (`PRIMARY_AND_AMP_STATS`), suffixes speed, crit, reach and the like
+(`SECONDARY_AND_AMP_STATS`), at most three each (one each on Magic). Counts: Magic 1-2, Rare 3-4,
+Epic 4-6, random Legendary 6. Tiers T1-T5 multiply the base range by 2.4 / 1.9 / 1.5 / 1.2 / 0.9;
+T5 rolls from item level 1, T4 from 6, T3 from 14, T2 from 24, T1 from 36, weighted 10/8/5/3/1.5
+so T1 is a find. Epic guarantees one affix at the best or second-best tier its level allows. The
+implicit scales gently with rarity; specials stay unranked. `Item::tiers` runs parallel to
+`mods`, is saved as a ninth field (old saves load with no tiers) and the tooltip prints
+"T2 prefix" on the right of each bonus, T1 orange and T2 purple. The forge's Reforge and Upgrade
+reroll tiers too. Still to do: bases with their own implicits, and the Augment and Annul crafts.
+
+### 8.9 Shop 2.0  **[shipped]** (`town.rs`)
 
 - Marcus's stock refreshes **every time you return to town** (not only on tier change) and scales with
   your level; 8 slots of gear, 1 guaranteed Rare, 1 "featured" item slightly above your level at a
@@ -359,6 +403,16 @@ craft the missing suffix.
 - **Buyback**: the last 6 items you sold can be bought back at their sale price (mis-click insurance).
 - **Gamble** by slot: pay to roll a hidden item of a chosen slot; 2% chance of a unique.
 - **Sell junk** in one click (all Normal/Magic in the bag), with a confirmation line showing the total.
+
+**As built.** `Run::town_visits` counts arrivals (recall, death, travel) and
+`MerchantStock::ensure_stocked` unpacks fresh wares on each one: six pieces at
+`shop_ilvl` = max(tier x 2 - 1, hero level), at least one Rare, a **featured** Epic three item
+levels above at twice the price (marked "FEATURED:"), and two skills. **Buyback** keeps the last
+six sales (single sells and junk sales) at what they sold for. **Gamble** has one button per slot
+(75 gold): 2% a unique of that slot, 8% Epic, 30% Rare, else Uncommon. **Sell junk** sells white
+and green gear only, never skills, gems or uniques; everything sold goes to buyback. A unit test
+covers restock-per-visit, the guaranteed Rare, the featured premium, buyback order and slot
+gambling.
 
 ### 8.10 Passive Tree 2.0  **[building]** (overlap fix and cluster ring shipped)
 
@@ -384,3 +438,60 @@ path node from the wing's rim, a ring of six minors (the theme stat at a third o
 alternating with the wing's attribute) and the notable in the middle; and two hybrid wheels on each
 bridge (Bladestorm, Rampage, Arcane Archer, Trueshot Aura, Crusader Strike, Seal of Command). The
 tree went from 181 to 349 nodes. Still to do: masteries and the search box.
+
+### 8.11 Potion Belt (PoE flasks in WoW clothing)  **[building]** (belt shipped; potion drops to do)
+
+**Why.** With manual combat the hero needs an answer to a bad pull other than "recall". PoE's flask
+belt is that answer, and WoW already has the art and the fantasy: healing potions, mana potions,
+elixirs, Free Action Potions.
+
+**Belt.** Five potion slots on the hotbar's left, keys `Shift+1..5` (the number row is skills).
+Each potion has **charges** (a bar under the icon), refilled by kills (1 charge per normal monster,
+3 per champion, 10 per boss) and fully in town.
+
+| Potion (WoW icon) | Use cost / max | Effect | Notes |
+|---|---|---|---|
+| Healing Potion (`INV_Potion_51`) | 15 / 45 | heal 40% max life over 3 s | the staple; instant 25% if rolled *Seething* |
+| Elixir of the Mongoose (`INV_Potion_32`) | 20 / 50 | +12% speed, +5% crit for 6 s | offence |
+| Stoneshield Potion (`INV_Potion_69`) | 25 / 50 | +60 armour, +10% fortify for 5 s | before a boss slam |
+| Elixir of the Giants (`INV_Potion_61`) | 20 / 40 | +15% area, +10% damage for 6 s | replaces Free Action: monsters never slow the hero, so it had nothing to cure |
+| Swiftness Potion (`INV_Potion_95`) | 15 / 45 | +30% move speed for 3 s | dodge slams, run past blobs |
+
+**Potion mods** (drop like gear, slot "Potion"): one prefix and one suffix, e.g. *Seething*
+(instant heal, -30% amount), *Bubbling* (+50% heal, slower), *of Staunching*, *of Heat* (+charges
+on crit). Potions are a sixth gear category with their own bag icon.
+
+**Verify.** Unit tests: charges refill on kills and cap; using a potion without charges does
+nothing; effects expire. HUD: the charge bars visible at a glance.
+
+**As built (first half).** `potions.rs`: the five potions above with fixed numbers on `Shift+1..5`
+(the skill keys stay quiet while Shift is held). `Run::potion_charges` refill on kills (1 / 3 / 10)
+and fill on arrival in town; `Run::potion_t` timers run on game time and feed `Run::stats` last, so
+Swiftness multiplies the final speed. The belt sits bottom-left: icon, slot number, a charge bar
+(green when a use is ready, red when short) and a gold edge while the potion acts; hovering shows
+its tooltip. Potion drops with mods are the second half.
+
+### 8.12 Loot Filter  **[building]** (T1 call-out shipped)
+
+**Why.** Density (§8.3) plus PoE-style affixes (§8.8) means many drops. PoE players live by their
+loot filter; without one, the screen fills with white boots.
+
+**Rules.** A three-way toggle on `Alt` held (show all) and a setting in the pause menu:
+*Show all*, *Hide normal* (white gear labels and beams hidden, still picked up by walking over),
+*Strict* (also hides Magic gear below the hero's level - 5). Uniques, Epics, skills, gems and orbs
+are never hidden. Items with a **T1 affix** get a gold border on their label ("T1!"), the PoE
+"good base" thrill, so tiers pay off on the ground and not only in the tooltip.
+
+**As built (first part).** Ground labels already hid white and green gear (the *Hide normal*
+setting is the default). Now any gear with a T1 affix is labelled even when it is Magic, and its
+label reads "T1  <name>". The `Alt` show-all and the *Strict* setting are still to do.
+
+### 8.13 Atlas of Roads (zone progression)  **[designed]**
+
+**Why.** Tiers go up forever on one road; a long campaign wants a map of goals.
+
+**Rules.** The waypoint screen (§8.5) grows an *Atlas* tab: each zone shows its highest tier
+cleared and a **completion star** for each of: boss killed at tier 3, 6 and 9. Every star grants a
+permanent +1% magic find and one passive point (the PoE atlas-bonus feeling). Zone unlocks follow
+WoW's level path: Elwynn -> Westfall (tier 2 cleared) -> Duskwood (tier 4) -> Stranglethorn ->
+Un'Goro -> Silithus. Saved with the character.

@@ -571,6 +571,29 @@ fn build_graph() -> Graph {
         let deg = [-90.0, 30.0, 150.0][k];
         wheel(&mut nodes, &mut links, outer, deg, 900.0, 805.0, Sector::Hybrid, HYBRID_RING2[k]);
     }
+    // Local mod (VISION 8.10): one mastery per wing, beside the middle ring-1 wheel.
+    for (w, (sector, base_deg)) in [
+        (Sector::Strength, -150.0f32),
+        (Sector::Agility, -30.0),
+        (Sector::Intelligence, 90.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let t = (base_deg + 10.0).to_radians();
+        nodes.push(NodeDef {
+            name: MASTERIES[w].0,
+            stat: Stat::Might,
+            value: 0.0,
+            x: CENTER + t.cos() * 790.0,
+            y: CENTER + t.sin() * 790.0,
+            notable: true,
+            keystone: false,
+            sector,
+        });
+        let k = nodes.len() - 1;
+        links.push((ring1_hubs[w][2], k));
+    }
 
     relax(&mut nodes);
     Graph { nodes, links }
@@ -670,6 +693,54 @@ const INT_KEYS: [Theme; 2] = [
     ("Elemental Overload", Stat::SpellAmp, 0.30),
     ("Mind over Matter", Stat::Intelligence, 30.0),
 ];
+
+/// Local mod (VISION 8.10): a mastery per wing: take it once, then click it again to switch
+/// between its three effects for free (`Run::masteries` holds the choice).
+pub(super) type MasteryOption = (&'static str, &'static [(Stat, f32)]);
+pub(super) const MASTERIES: [(&str, [MasteryOption; 3]); 3] = [
+    (
+        "Warlord's Mastery",
+        [
+            ("+15% life", &[(Stat::MaxHp, 0.15)]),
+            ("+10% physical damage and +10% area", &[(Stat::PhysAmp, 0.10), (Stat::Area, 0.10)]),
+            ("+8% extra strike chance", &[(Stat::DoubleHit, 0.08)]),
+        ],
+    ),
+    (
+        "Huntmaster's Mastery",
+        [
+            ("+8% critical strike chance", &[(Stat::Crit, 0.08)]),
+            ("+12% move speed", &[(Stat::Speed, 0.12)]),
+            ("+8% dodge", &[(Stat::Dodge, 0.08)]),
+        ],
+    ),
+    (
+        "Archmage's Mastery",
+        [
+            ("+15% spell damage", &[(Stat::SpellAmp, 0.15)]),
+            ("+1 to all skill levels", &[(Stat::SkillLevels, 1.0)]),
+            ("+10% less damage taken (fortify)", &[(Stat::Fortify, 0.10)]),
+        ],
+    ),
+];
+
+/// Which mastery (0-2) node `name` is, if any.
+pub(super) fn mastery_of(name: &str) -> Option<usize> {
+    MASTERIES.iter().position(|m| m.0 == name)
+}
+
+/// The bonuses of every taken mastery at its chosen option.
+pub(super) fn mastery_bonuses(run: &Run) -> Vec<(Stat, f32)> {
+    let mut out = Vec::new();
+    for (i, n) in NODES.iter().enumerate() {
+        let Some(m) = mastery_of(n.name) else { continue };
+        if run.has_node(i) {
+            let pick = usize::from(run.masteries[m]).min(2);
+            out.extend_from_slice(MASTERIES[m].1[pick].1);
+        }
+    }
+    out
+}
 
 /// The name of a ring minor that carries `stat`.
 fn theme_minor(stat: Stat) -> &'static str {
@@ -1063,7 +1134,17 @@ pub(super) fn skill_tree_input(
     if state.moved < 8.0 {
         for (inter, btn) in &node_btns {
             if *inter == Interaction::Pressed {
-                let _ = run.take_node(btn.0);
+                // Local mod: clicking a taken mastery switches its effect (free).
+                let m = NODES.get(btn.0).and_then(|n| mastery_of(n.name));
+                match m {
+                    Some(m) if run.has_node(btn.0) => {
+                        run.masteries[m] = (run.masteries[m] + 1) % 3;
+                        run.version += 1;
+                    }
+                    _ => {
+                        let _ = run.take_node(btn.0);
+                    }
+                }
             }
         }
     }
@@ -1445,5 +1526,26 @@ mod keystone_tests {
             assert!(extras.iter().any(|&(_, v)| v > 0.0), "{} has no bonus", k.name);
             assert!(extras.iter().any(|&(_, v)| v < 0.0), "{} has no price", k.name);
         }
+    }
+}
+
+#[cfg(test)]
+mod mastery_tests {
+    use super::*;
+
+    #[test]
+    fn masteries_exist_once_and_switch_effects() {
+        for (name, _) in MASTERIES.iter() {
+            assert_eq!(NODES.iter().filter(|n| n.name == *name).count(), 1, "{name}");
+        }
+        let mut run = Run::default();
+        let i = NODES.iter().position(|n| n.name == MASTERIES[1].0).unwrap();
+        assert!(mastery_bonuses(&run).is_empty());
+        run.tree[i / 64] |= 1u64 << (i % 64);
+        assert_eq!(mastery_bonuses(&run), vec![(Stat::Crit, 0.08)]);
+        let crit = run.stats().crit;
+        run.masteries[1] = 1;
+        assert_eq!(mastery_bonuses(&run), vec![(Stat::Speed, 0.12)]);
+        assert!(run.stats().crit < crit, "switching away drops the crit");
     }
 }

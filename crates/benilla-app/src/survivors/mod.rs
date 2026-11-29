@@ -544,6 +544,8 @@ pub(super) struct Run {
     pub zone_best: Vec<u32>,
     pub zones_seen: u32,
     pub stars_claimed: u32,
+    /// Local mod (VISION 8.10): each wing's mastery choice (0-2).
+    pub masteries: [u8; 3],
 }
 
 impl Default for Run {
@@ -599,6 +601,7 @@ impl Default for Run {
             zone_best: Vec::new(),
             zones_seen: 0,
             stars_claimed: 0,
+            masteries: [0; 3],
             road_boss_slain: false,
         }
     }
@@ -661,6 +664,9 @@ impl Run {
             for &(stat, v) in &it.mods {
                 items::apply(&mut s, stat, v);
             }
+        }
+        for (stat, v) in tree::mastery_bonuses(self) {
+            items::apply(&mut s, stat, v);
         }
         for (i, node) in tree::NODES.iter().enumerate().skip(1) {
             if self.has_node(i) {

@@ -2438,6 +2438,22 @@ fn node_tip(i: usize, run: &Run) -> Vec<TipLine> {
     } else {
         (format!("Click to take ({} points left)", run.points), Color::WHITE)
     };
+    // Local mod (VISION 8.10): a mastery lists its three effects.
+    if let Some(m) = super::tree::mastery_of(node.name) {
+        let pick = usize::from(run.masteries[m]).min(2);
+        let mut lines = vec![TipLine::new(node.name, super::cards::EPIC).header().right("Mastery", TIP_GREY)];
+        for (k, (text, _)) in super::tree::MASTERIES[m].1.iter().enumerate() {
+            let (mark, col) = if k == pick { ("> ", GOLD) } else { ("   ", DIM) };
+            lines.push(TipLine::new(format!("{mark}{text}"), col));
+        }
+        let how = if run.has_node(i) {
+            "Click to switch effect (free)".to_string()
+        } else {
+            state.0.clone()
+        };
+        lines.push(TipLine::new(how, state.1));
+        return lines;
+    }
     let tier = if node.keystone {
         "Keystone"
     } else if node.notable {

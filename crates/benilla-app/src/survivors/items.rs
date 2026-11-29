@@ -65,6 +65,32 @@ impl Slot {
         }
     }
 
+    /// Local mod (VISION 8.8): the implicit a base carries, so the base is a choice: a Staff
+    /// for casters, a War Axe for crit builds, Plate Greaves trade the boots' speed for life.
+    pub(super) fn base_implicit(self, base: &str) -> Stat {
+        match base {
+            "Staff" => Stat::SpellAmp,
+            "Sword" => Stat::Crit,
+            "Greatsword" => Stat::Damage,
+            "War Axe" => Stat::CritMult,
+            "War Hammer" => Stat::PhysAmp,
+            "Leather Hood" => Stat::Crit,
+            "Mail Coif" => Stat::Armor,
+            "Plate Helm" => Stat::MaxHp,
+            "Eyepatch" => Stat::CritMult,
+            "Robe" => Stat::SpellAmp,
+            "Leather Tunic" => Stat::Agility,
+            "Chain Hauberk" => Stat::Armor,
+            "Plate Cuirass" => Stat::MaxHp,
+            "Cloth Gloves" => Stat::Haste,
+            "Leather Gloves" => Stat::Crit,
+            "Mail Gauntlets" => Stat::DoubleHit,
+            "Plate Gauntlets" => Stat::Damage,
+            "Plate Greaves" => Stat::MaxHp,
+            _ => self.implicit(),
+        }
+    }
+
     /// `(base name, icons)`: one is picked per drop.
     pub(super) fn bases(self) -> &'static [(&'static str, &'static [&'static str])] {
         match self {
@@ -970,8 +996,18 @@ pub(super) fn roll_affixes(
     slot: Slot,
     rarity: Rarity,
 ) -> (Vec<(Stat, f32)>, Vec<u8>) {
+    roll_affixes_with(rng, ilvl, slot, rarity, slot.implicit())
+}
+
+/// [`roll_affixes`] for a base whose implicit is `implicit` (see [`Slot::base_implicit`]).
+pub(super) fn roll_affixes_with(
+    rng: &mut Rng,
+    ilvl: u32,
+    slot: Slot,
+    rarity: Rarity,
+    implicit: Stat,
+) -> (Vec<(Stat, f32)>, Vec<u8>) {
     let lv_mult = 1.0 + 0.14 * (ilvl.saturating_sub(1) as f32);
-    let implicit = slot.implicit();
     let (lo, hi) = roll_range(implicit);
     let imp_mult = if scales_with_level(implicit) { lv_mult } else { 1.0 };
     let mut mods = vec![(implicit, rng.range(lo, hi) * imp_mult * rarity_multiplier(rarity).sqrt())];
@@ -1053,10 +1089,10 @@ pub(super) fn roll_gear_for_level(
     rarity: Rarity,
 ) -> Item {
     let ilvl = item_level.max(1);
-    let (mods, tiers) = roll_affixes(rng, ilvl, slot, rarity);
     let bases = slot.bases();
     let idx = base_idx.min(bases.len().saturating_sub(1));
     let (base, icons) = bases[idx];
+    let (mods, tiers) = roll_affixes_with(rng, ilvl, slot, rarity, slot.base_implicit(base));
     let icon = icons[rng.index(icons.len())];
     let visuals = slot.visuals(idx);
     let display = if visuals.is_empty() {
@@ -1213,7 +1249,10 @@ pub(super) fn craft(rng: &mut Rng, it: &mut Item, what: Craft) {
     let ItemKind::Gear(slot) = it.kind else { return };
     let ilvl = it.item_level.max(1);
     match what {
-        Craft::Reforge => (it.mods, it.tiers) = roll_affixes(rng, ilvl, slot, it.rarity),
+        Craft::Reforge => {
+            let implicit = it.mods.first().map_or(slot.implicit(), |m| m.0);
+            (it.mods, it.tiers) = roll_affixes_with(rng, ilvl, slot, it.rarity, implicit);
+        }
         Craft::Augment => {
             it.tiers.resize(it.mods.len(), 0);
             let cap = side_cap(it.rarity);
@@ -1258,7 +1297,8 @@ pub(super) fn craft(rng: &mut Rng, it: &mut Item, what: Craft) {
                 Rarity::Uncommon => Rarity::Rare,
                 _ => Rarity::Epic,
             };
-            (it.mods, it.tiers) = roll_affixes(rng, ilvl, slot, it.rarity);
+            let implicit = it.mods.first().map_or(slot.implicit(), |m| m.0);
+            (it.mods, it.tiers) = roll_affixes_with(rng, ilvl, slot, it.rarity, implicit);
         }
         Craft::Imbue => {
             for _ in 0..12 {
@@ -1892,5 +1932,31 @@ mod label_tests {
             assert_eq!(c, LabelClass::Outleveled);
             assert!(label_shown(c, 0, false) && !label_shown(c, 2, false));
         }
+    }
+}
+
+#[cfg(test)]
+mod base_tests {
+    use super::*;
+
+    #[test]
+    fn bases_carry_their_own_implicit_through_drops_and_reforges() {
+        let mut rng = Rng::default();
+        for &slot in &Slot::ALL {
+            for (k, (base, _)) in slot.bases().iter().enumerate() {
+                let mut it = roll_gear_for_level(&mut rng, 20, slot, k, Rarity::Rare);
+                let want = slot.base_implicit(base);
+                assert_eq!(it.mods[0].0, want, "{base}");
+                assert!(it.mods.iter().skip(1).all(|m| m.0 != want), "{base}: implicit rolled twice");
+                craft(&mut rng, &mut it, Craft::Reforge);
+                assert_eq!(it.mods[0].0, want, "{base} after Reforge");
+            }
+        }
+        // Weapons differ by base: the whole point.
+        let w: Vec<Stat> = Slot::Weapon.bases().iter().map(|(b, _)| Slot::Weapon.base_implicit(b)).collect();
+        let mut uniq = w.clone();
+        uniq.sort_by_key(|s| format!("{s:?}"));
+        uniq.dedup();
+        assert_eq!(uniq.len(), w.len());
     }
 }

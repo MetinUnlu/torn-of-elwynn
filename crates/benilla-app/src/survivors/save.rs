@@ -160,6 +160,7 @@ fn encode(run: &Run, stash: &super::town::Stash) -> String {
         format!("orbs\t{}\t{}\t{}", run.orbs[0], run.orbs[1], run.orbs[2]),
         // Local mod (VISION 8.13): the atlas.
         format!("seen\t{}\t{}", run.zones_seen, run.stars_claimed),
+        format!("mastery\t{}\t{}\t{}", run.masteries[0], run.masteries[1], run.masteries[2]),
         format!(
             "atlas\t{}",
             run.zone_best.iter().map(|t| t.to_string()).collect::<Vec<_>>().join("\t")
@@ -225,6 +226,11 @@ fn decode_into(text: &str, run: &mut Run, stash: &mut super::town::Stash) -> boo
                     {
                         run.skill_xp.insert(def.key, xp);
                     }
+                }
+            }
+            "mastery" => {
+                for (i, w) in rest.split('\t').take(3).enumerate() {
+                    run.masteries[i] = w.parse::<u8>().unwrap_or(0).min(2);
                 }
             }
             "seen" => {

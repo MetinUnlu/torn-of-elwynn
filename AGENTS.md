@@ -310,6 +310,10 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 50. **Potion belt** (`potions.rs`, VISION 8.11): five potions on Shift+1..5 with charges from kills,
     full in town; effects feed `Run::stats`. Belt bottom-left with charge bars and tooltips.
 
+51. **Second batch, unit-tested, exe not rebuilt yet** (see CONTINUE.md): tree to ~670 nodes with stat
+    highlight and three masteries, Augment/Annul at the forge, loot filter (`L`, hold `Alt`), the
+    atlas (stars and zone unlocks) and per-base implicits.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.

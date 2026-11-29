@@ -393,7 +393,22 @@ so T1 is a find. Epic guarantees one affix at the best or second-best tier its l
 implicit scales gently with rarity; specials stay unranked. `Item::tiers` runs parallel to
 `mods`, is saved as a ninth field (old saves load with no tiers) and the tooltip prints
 "T2 prefix" on the right of each bonus, T1 orange and T2 purple. The forge's Reforge and Upgrade
-reroll tiers too. Still to do: bases with their own implicits.
+reroll tiers too.
+
+**Bases with their own implicits (shipped).** The implicit now comes from the base, not the slot
+(`Slot::base_implicit`), so picking up a base is a choice:
+
+| Slot | Bases and implicits |
+|---|---|
+| Weapon | Staff spell damage, Sword crit chance, Greatsword flat damage, War Axe crit multiplier, War Hammer physical damage |
+| Head | Leather Hood crit, Mail Coif armour, Plate Helm life, Eyepatch crit multiplier |
+| Chest | Robe spell damage, Leather Tunic agility, Chain Hauberk armour, Plate Cuirass life |
+| Hands | Cloth Gloves cast speed, Leather Gloves crit, Mail Gauntlets extra strike, Plate Gauntlets flat damage |
+| Feet | boots keep move speed; Plate Greaves trade it for life |
+| Ring | crit |
+
+Reforge and Upgrade keep the base's implicit. Items already in a save keep the implicit they
+rolled. A test checks every base, through a drop and a Reforge.
 
 **Augment and Annul (shipped).** Smith Argus gained PoE's two sharpest crafts, gold only (no orb,
 so they stay a gold sink): *Augment* (200 + 60 x ilvl) adds one random affix on a side that has
@@ -422,7 +437,7 @@ and green gear only, never skills, gems or uniques; everything sold goes to buyb
 covers restock-per-visit, the guaranteed Rare, the featured premium, buyback order and slot
 gambling.
 
-### 8.10 Passive Tree 2.0  **[building]** (~670 nodes, three wheel rings, stat highlight shipped; masteries to do)
+### 8.10 Passive Tree 2.0  **[shipped]** (~670 nodes, three wheel rings, stat highlight, masteries)
 
 **Problems today.** Some nodes overlap (positions computed on rings collide), and ~180 nodes is small
 for PoE-style planning.
@@ -466,7 +481,14 @@ keystones**, two per wing, each with a price:
 The canvas is 2600 px and the mask 1024 bits (`TREE_WORDS = 16`; old saves load). About 670
 nodes. **Stat highlight:** header buttons (Life, Defence, Crit, Speed, Spell, Elemental, Physical,
 Area) light every matching node cyan, keystones included by their bonuses: PoE's search, without
-typing. Still to do: masteries.
+typing.
+
+**Masteries.** One per wing, beside the middle wheel of the first ring: *Warlord's* (+15% life /
++10% physical damage and area / +8% extra strike), *Huntmaster's* (+8% crit / +12% speed / +8%
+dodge), *Archmage's* (+15% spell damage / +1 to all skills / +10% fortify). Taking one costs a point
+like any node; clicking it again switches the effect for free, so a build can retune for a boss
+without a respec. The tooltip lists all three, the chosen one marked. The choice is saved
+(`mastery` line). A test checks each mastery exists once and that switching moves the stats.
 
 ### 8.11 Potion Belt (PoE flasks in WoW clothing)  **[building]** (belt shipped; potion drops to do)
 

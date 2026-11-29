@@ -15,7 +15,7 @@ passed. **None of it has been seen in a game window yet**: see the playtest chec
 ## The last batch: compiled and tested, not yet in the exe
 
 Update 2026-11-29 evening: the batch below now **compiles with no warnings and all 44 unit tests
-pass** (test binary only, while the owner was playing). The game exe in `target\play\` was **not**
+pass** (46 after the item bases and masteries; test binary only, while the owner was playing). The game exe in `target\play\` was **not**
 rebuilt, so it does not have these yet. Next session, first run
 `cargo build --profile play -p warcraft-survivors` with the game closed, then playtest them.
 
@@ -24,6 +24,8 @@ rebuilt, so it does not have these yet. Next session, first run
 | Tree second growth (VISION 8.10) | `tree.rs`, `save.rs` | two more wheel rings (7 + 5 per wing, 3 hybrid), six far keystones with prices, 2600 px canvas, `TREE_WORDS = 16` (1024 nodes), ~670 nodes; header buttons light up a stat family (Life, Defence, Crit, ...) | node count >= 640, no overlaps, every keystone has a price |
 | Augment / Annul (VISION 8.8) | `items.rs`, `forge.rs` | Smith Argus adds one random affix if there is room, or removes one random ranked affix; gold only | annul a Rare bare, augment back to 3+3 |
 | Loot filter (VISION 8.12) | `items.rs`, `combat.rs`, `mod.rs` | every drop gets a label class; `L` cycles Normal / Show all / Strict; hold `Alt` to see everything | label classes and visibility rules |
+| Item bases (VISION 8.8) | `items.rs` | each base has its own implicit (Staff spell damage, War Axe crit multiplier, Plate Greaves life instead of speed...); Reforge keeps it | every base through a drop and a Reforge |
+| Masteries (VISION 8.10) | `tree.rs`, `hud.rs`, `save.rs` | one per wing; take it once, click again to switch between three effects for free | each exists once, switching moves stats |
 | Atlas (VISION 8.13) | `waypoint.rs`, `mod.rs`, `save.rs` | best boss tier per zone, 3 stars per zone (Tier 3/6/9 bosses), each star +1 passive point and +1% magic find; zones unlock along Elwynn -> Westfall -> Duskwood -> Stranglethorn -> Un'Goro -> Silithus (previous zone's Tier 2 boss) | unlock chain and star counting |
 
 **Playtest note for the atlas:** locking can surprise you. Any zone you have visited stays open, but
@@ -31,9 +33,6 @@ a fresh character can only travel to Elwynn (and its own start zone) until Elwyn
 
 ## Still to do (designed, not built)
 
-- **Tree masteries** (VISION 8.10): a pick-one node per wing offering one of three effects.
-- **Item bases with their own implicits** (VISION 8.8): e.g. Staff = spell damage, Sword = attack
-  speed, Mace = flat damage, three bases per slot.
 - **Potion drops with mods** (VISION 8.11): Seething, Bubbling, of Staunching, of Heat.
 - **Map route notes** (VISION 8.7): draw a proposed road on the `M` map and save it to
   `mod-layouts/notes/<zone>.txt`; show the cursor's WoW coordinates.

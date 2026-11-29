@@ -22,6 +22,7 @@
 | Playing | **mouse wheel** | zoom, from over the shoulder out to 70 yd |
 | Playing | **right-drag** (camera unlocked) | swing and tilt the camera |
 | Playing | **M** | zone map: road, town, monster groups (red) and cleared ones (grey), boss, you; wheel zooms, drag pans |
+| Map | **right-click** / **Backspace** | add / remove a route point; saved to `mod-layouts/notes/<zone>.txt` as `road_wp` lines |
 | Playing | **Esc** | pause |
 | Playing | **I** | **Inventory & 3D Paperdoll**: gear, live rotating character preview, stats, skills & Support Gem sockets, 24-slot bag |
 | Playing | **P** (or **K**) | **Passive Skill Tree**: 350-node pan-and-zoom skill tree (`Drag` to pan, `Scroll` to zoom) |

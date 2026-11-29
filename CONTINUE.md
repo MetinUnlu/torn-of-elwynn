@@ -15,7 +15,7 @@ passed. **None of it has been seen in a game window yet**: see the playtest chec
 ## The last batch: compiled and tested, not yet in the exe
 
 Update 2026-11-29 evening: the batch below now **compiles with no warnings and all 44 unit tests
-pass** (46 after the item bases and masteries; test binary only, while the owner was playing). The game exe in `target\play\` was **not**
+pass** (47 after the item bases, masteries and route notes; test binary only, while the owner was playing). The game exe in `target\play\` was **not**
 rebuilt, so it does not have these yet. Next session, first run
 `cargo build --profile play -p warcraft-survivors` with the game closed, then playtest them.
 
@@ -26,6 +26,7 @@ rebuilt, so it does not have these yet. Next session, first run
 | Loot filter (VISION 8.12) | `items.rs`, `combat.rs`, `mod.rs` | every drop gets a label class; `L` cycles Normal / Show all / Strict; hold `Alt` to see everything | label classes and visibility rules |
 | Item bases (VISION 8.8) | `items.rs` | each base has its own implicit (Staff spell damage, War Axe crit multiplier, Plate Greaves life instead of speed...); Reforge keeps it | every base through a drop and a Reforge |
 | Masteries (VISION 8.10) | `tree.rs`, `hud.rs`, `save.rs` | one per wing; take it once, click again to switch between three effects for free | each exists once, switching moves stats |
+| Route notes (VISION 8.7) | `worldmap.rs`, `layout.rs` | on the `M` map: right-click adds a route point, Backspace undoes; saved to `mod-layouts/notes/<zone>.txt` as `road_wp` lines ready to paste into a layout; cursor WoW coordinates shown | pixel, screen and text round trips |
 | Atlas (VISION 8.13) | `waypoint.rs`, `mod.rs`, `save.rs` | best boss tier per zone, 3 stars per zone (Tier 3/6/9 bosses), each star +1 passive point and +1% magic find; zones unlock along Elwynn -> Westfall -> Duskwood -> Stranglethorn -> Un'Goro -> Silithus (previous zone's Tier 2 boss) | unlock chain and star counting |
 
 **Playtest note for the atlas:** locking can surprise you. Any zone you have visited stays open, but
@@ -34,8 +35,6 @@ a fresh character can only travel to Elwynn (and its own start zone) until Elwyn
 ## Still to do (designed, not built)
 
 - **Potion drops with mods** (VISION 8.11): Seething, Bubbling, of Staunching, of Heat.
-- **Map route notes** (VISION 8.7): draw a proposed road on the `M` map and save it to
-  `mod-layouts/notes/<zone>.txt`; show the cursor's WoW coordinates.
 - **Real towns for the last three zones** (VISION 8.4): Stranglethorn, Un'Goro and Silithus still use
   the camp; pick their real hubs on the stitched minimap.
 - **Save the loot filter mode and the return point** across sessions.

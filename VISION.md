@@ -340,7 +340,7 @@ road start. It is not saved across sessions on purpose: a fresh session re-plans
 old spot would point at a road whose groups were never cleared. The portal menu (§8.5) will list
 it as its own row.
 
-### 8.7 World Map (`M`)  **[shipped]** (`worldmap.rs`; route notes still to do)
+### 8.7 World Map (`M`)  **[shipped]** (`worldmap.rs`, with route notes)
 
 **Why.** You asked for openable maps so routes can be planned and new roads proposed. A map also
 makes the road legible: where am I, where is the boss, where did I die.
@@ -361,8 +361,15 @@ Four times a second the live marks are drawn over a copy: the town (blue), every
 from `Spawner::packs` (red while it stands, grey once cleared; elites and blobs bigger), the boss
 (orange, gone once slain), the return point (blue ring) and the hero (white). Wheel zooms around
 the centre (0.2x-3x), left-drag pans; a legend sits top-left. A unit test checks the tile window
-and pixel mapping (east is right). Next: route notes, and the cursor's yard position for
-proposing roads.
+and pixel mapping (east is right).
+
+**Route notes.** On the map, right-click drops a route point and Backspace removes the last; the
+points are joined in order by a cyan line, the first one bigger. Every change is written to
+`mod-layouts/notes/<zone>.txt` as a comment header plus one `road_wp <wowX> <wowY>` per point, the
+same line the layout files use for roads, so a proposed route can be pasted into
+`mod-layouts/<zone>.txt` and played as is (the layout reloads from disk). The notes load back when
+the zone's map opens. The cursor's WoW coordinates show bottom-left. Unit test: pixel, screen and
+text round trips.
 
 ### 8.8 Items 2.0: PoE-style Prefixes, Suffixes and Tiers  **[building]** (affixes and tiers shipped)
 

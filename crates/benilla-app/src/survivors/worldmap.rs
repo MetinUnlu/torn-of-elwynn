@@ -34,6 +34,7 @@ const CLEARED: [u8; 3] = [130, 130, 130];
 const BOSS: [u8; 3] = [255, 120, 20];
 const HERO: [u8; 3] = [255, 255, 255];
 const PORTAL: [u8; 3] = [120, 200, 255];
+const NOTE: [u8; 3] = [60, 255, 220];
 
 #[derive(Component)]
 pub(super) struct WorldMapRoot;
@@ -41,6 +42,9 @@ pub(super) struct WorldMapRoot;
 pub(super) struct WorldMapImage;
 #[derive(Component)]
 pub(super) struct WorldMapTitle;
+/// Local mod: the cursor's WoW coordinates and the route-note count.
+#[derive(Component)]
+pub(super) struct WorldMapCoords;
 
 /// The stitched base picture for one zone, and the view.
 #[derive(Resource)]
@@ -58,6 +62,10 @@ pub(super) struct WorldMap {
     dragging: bool,
     last_cursor: Vec2,
     next_draw: f32,
+    /// Local mod: the owner's proposed route for this zone, in order (Bevy world positions),
+    /// saved to `mod-layouts/notes/<zone>.txt` as `road_wp` lines.
+    pub notes: Vec<Vec3>,
+    notes_stage: Option<usize>,
 }
 
 impl WorldMap {
@@ -117,6 +125,8 @@ pub(super) fn setup_world_map(mut commands: Commands, mut images: ResMut<Assets<
         dragging: false,
         last_cursor: Vec2::ZERO,
         next_draw: 0.0,
+        notes: Vec::new(),
+        notes_stage: None,
     });
     commands
         .spawn((
@@ -386,6 +396,7 @@ pub(super) fn update_world_map(
                         ("Boss", BOSS),
                         ("Return point", PORTAL),
                         ("You", HERO),
+                        ("Your route notes", NOTE),
                     ] {
                         t.spawn(hud::text_bundle(
                             f,
@@ -396,7 +407,7 @@ pub(super) fn update_world_map(
                     }
                     t.spawn(hud::text_bundle(
                         f,
-                        "Wheel: zoom   Drag: pan   M / Esc: close",
+                        "Wheel: zoom   Drag: pan   Right-click: route point   Backspace: undo   M / Esc: close",
                         12.0,
                         hud::DIM_GREY,
                     ));
@@ -426,6 +437,13 @@ pub(super) fn update_world_map(
         disc(&mut buf, pw, ph, map.to_px(boss), 10.0, [0, 0, 0]);
         disc(&mut buf, pw, ph, map.to_px(boss), 8.0, BOSS);
     }
+    // Local mod: the owner's proposed route, as a line through the points in order.
+    for w in map.notes.windows(2) {
+        line(&mut buf, pw, ph, map.to_px(w[0]), map.to_px(w[1]), 3.0, NOTE);
+    }
+    for (k, p) in map.notes.iter().enumerate() {
+        disc(&mut buf, pw, ph, map.to_px(*p), if k == 0 { 6.0 } else { 4.0 }, NOTE);
+    }
     if let Some(back) = run.return_point {
         ring(&mut buf, pw, ph, map.to_px(back), 8.0, 2.5, PORTAL);
     }
@@ -440,6 +458,148 @@ pub(super) fn update_world_map(
             if data.len() == buf.len() {
                 data.copy_from_slice(&buf);
             }
+        }
+    }
+}
+
+/// A pixel of the picture whose north-west tile is `(tx0, ty0)` as a Bevy world position (y 0).
+pub(super) fn px_to_world(tx0: u32, ty0: u32, px: Vec2) -> Vec3 {
+    let (north, west) = tile_to_world(tx0, ty0);
+    let k = TILE_PX as f32 / TILE_YARDS;
+    let (wx, wy) = (north - px.y / k, west - px.x / k);
+    Vec3::new(-wy, 0.0, -wx)
+}
+
+/// The picture pixel under a cursor at `cursor` (UI units) when the picture of `size` pixels is
+/// centred in a `view`-sized screen, moved by `pan` and scaled by `zoom` about its centre.
+pub(super) fn screen_to_px(cursor: Vec2, view: Vec2, pan: Vec2, zoom: f32, size: Vec2) -> Vec2 {
+    (cursor - view * 0.5 - pan) / zoom.max(0.01) + size * 0.5
+}
+
+fn notes_path(stage: usize) -> std::path::PathBuf {
+    std::path::PathBuf::from("mod-layouts")
+        .join("notes")
+        .join(format!("{}.txt", super::layout::zone_slug(data::MAPS[stage].name)))
+}
+
+/// The notes file: a comment header, then one `road_wp <wowX> <wowY>` per point, ready to paste
+/// into the zone's layout file.
+pub(super) fn notes_text(stage: usize, notes: &[Vec3]) -> String {
+    let mut s = format!(
+        "# Route notes for {} (drawn on the M map). Paste the road_wp lines into\n# mod-layouts/{}.txt to try them as the road.\n",
+        data::MAPS[stage].name,
+        super::layout::zone_slug(data::MAPS[stage].name)
+    );
+    for p in notes {
+        s.push_str(&format!("road_wp {:.1} {:.1}\n", -p.z, -p.x));
+    }
+    s
+}
+
+/// Parse a notes file back (the `road_wp` lines; anything else is ignored).
+pub(super) fn parse_notes(text: &str) -> Vec<Vec3> {
+    text.lines()
+        .filter_map(|l| {
+            let mut w = l.split_whitespace();
+            (w.next()? == "road_wp").then_some(())?;
+            let wx: f32 = w.next()?.parse().ok()?;
+            let wy: f32 = w.next()?.parse().ok()?;
+            Some(Vec3::new(-wy, 0.0, -wx))
+        })
+        .collect()
+}
+
+/// Right-click adds a route point, Backspace removes the last; every change is saved. The
+/// cursor's WoW coordinates show bottom-left, so a road can also be written by hand.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn route_notes(
+    mut commands: Commands,
+    phase: Res<State<Phase>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    windows: Query<&Window>,
+    ui_scale: Res<UiScale>,
+    selection: Res<Selection>,
+    font: Option<Res<HudFont>>,
+    mut map: ResMut<WorldMap>,
+    root: Query<Entity, With<WorldMapRoot>>,
+    mut coords: Query<(Entity, &mut Text), With<WorldMapCoords>>,
+) {
+    let stage = selection.stage.min(data::MAPS.len() - 1);
+    if map.notes_stage != Some(stage) {
+        map.notes_stage = Some(stage);
+        map.notes = std::fs::read_to_string(notes_path(stage))
+            .map(|t| parse_notes(&t))
+            .unwrap_or_default();
+    }
+    if *phase.get() != Phase::WorldMap {
+        for (e, _) in &coords {
+            commands.entity(e).despawn();
+        }
+        return;
+    }
+    let Ok(win) = windows.single() else { return };
+    let s = ui_scale.0.max(0.01);
+    let view = Vec2::new(win.width(), win.height()) / s;
+    let size = Vec2::new(map.px_w() as f32, map.px_h() as f32);
+    let under = win
+        .cursor_position()
+        .map(|c| screen_to_px(c / s, view, map.pan, map.zoom, size))
+        .filter(|p| p.x >= 0.0 && p.y >= 0.0 && p.x < size.x && p.y < size.y)
+        .map(|p| px_to_world(map.tx0, map.ty0, p));
+    let mut changed = false;
+    if mouse.just_pressed(MouseButton::Right) {
+        if let Some(at) = under {
+            map.notes.push(at);
+            changed = true;
+        }
+    }
+    if keys.just_pressed(KeyCode::Backspace) && map.notes.pop().is_some() {
+        changed = true;
+    }
+    if changed {
+        map.next_draw = 0.0;
+        let path = notes_path(stage);
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        match std::fs::write(&path, notes_text(stage, &map.notes)) {
+            Ok(()) => info!("survivors: route notes saved to {}", path.display()),
+            Err(e) => warn!("survivors: could not save route notes: {e}"),
+        }
+    }
+    let line = match under {
+        Some(p) => format!(
+            "Cursor: WoW {:.0}, {:.0}   Route points: {} (saved to {})",
+            -p.z,
+            -p.x,
+            map.notes.len(),
+            notes_path(stage).display()
+        ),
+        None => format!("Route points: {}", map.notes.len()),
+    };
+    match coords.single_mut() {
+        Ok((_, mut text)) => {
+            if **text != line {
+                **text = line;
+            }
+        }
+        Err(_) => {
+            let (Some(font), Ok(root)) = (font, root.single()) else { return };
+            commands.entity(root).with_children(|r| {
+                r.spawn((
+                    WorldMapCoords,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(24.0),
+                        bottom: Val::Px(18.0),
+                        padding: UiRect::all(Val::Px(6.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.7)),
+                    hud::text_bundle(&font.0, line, 13.0, Color::srgb_u8(NOTE[0], NOTE[1], NOTE[2])),
+                ));
+            });
         }
     }
 }
@@ -506,5 +666,21 @@ mod tests {
         let a = to_px(tx0, ty0, pts[0]);
         let b = to_px(tx0, ty0, pts[1]);
         assert!(b.x > a.x, "the Redridge end lies east of Goldshire");
+    }
+
+    #[test]
+    fn route_notes_round_trip_through_pixels_and_text() {
+        let p = units::wow_to_bevy([-9460.0, 60.0, 56.0]);
+        let (tx0, ty0) = (31, 49);
+        let back = px_to_world(tx0, ty0, to_px(tx0, ty0, p));
+        assert!((back.x - p.x).abs() < 0.01 && (back.z - p.z).abs() < 0.01);
+        // A centred picture: the screen centre is the picture centre, whatever the zoom.
+        let size = Vec2::new(512.0, 256.0);
+        let c = screen_to_px(Vec2::new(500.0, 300.0), Vec2::new(1000.0, 600.0), Vec2::ZERO, 2.0, size);
+        assert_eq!(c, size * 0.5);
+        let notes = vec![p, units::wow_to_bevy([-9300.0, -1200.0, 0.0])];
+        let parsed = parse_notes(&notes_text(0, &notes));
+        assert_eq!(parsed.len(), 2);
+        assert!((parsed[1].x - notes[1].x).abs() < 0.1 && (parsed[1].z - notes[1].z).abs() < 0.1);
     }
 }

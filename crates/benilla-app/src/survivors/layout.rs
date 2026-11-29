@@ -175,7 +175,7 @@ impl ZoneLayouts {
 pub(super) struct ZoneProp;
 
 /// Lowercase filesystem slug for a zone name, e.g. `"Elwynn Forest"` -> `"elwynn_forest"`.
-fn zone_slug(name: &str) -> String {
+pub(super) fn zone_slug(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     let mut prev_sep = true;
     for ch in name.chars() {

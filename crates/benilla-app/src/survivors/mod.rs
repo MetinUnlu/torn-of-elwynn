@@ -197,6 +197,7 @@ impl Plugin for SurvivorsPlugin {
                     worldmap::world_map_keys,
                     worldmap::build_world_map,
                     worldmap::update_world_map,
+                    worldmap::route_notes,
                 )
                     .chain()
                     .after(hud::keys),

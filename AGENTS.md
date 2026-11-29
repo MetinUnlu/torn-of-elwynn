@@ -328,6 +328,9 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 
 ## Next steps
 
+**Start with [`CONTINUE.md`](CONTINUE.md)**: an unbuilt WIP batch (bigger tree, Augment/Annul,
+loot filter, atlas) waits on the branch, plus the designed-but-unbuilt list.
+
 0. **Playtest checklist for the 2026-11-28/29 batch** (built and unit-tested, none of it seen in a
    window yet, because the owner was gaming):
    - Goldshire hub (items 49): does any NPC or the portal stand inside a wall? Fix with the

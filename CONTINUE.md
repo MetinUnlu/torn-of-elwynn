@@ -12,11 +12,12 @@ roads, the Waypoints screen at the portal, return-where-you-left, the `M` map, S
 passed. **None of it has been seen in a game window yet**: see the playtest checklist in AGENTS.md
 ("Next steps", item 0).
 
-## Unbuilt work in progress (branch `mod/big-hero-test`, commit "WIP: ...")
+## The last batch: compiled and tested, not yet in the exe
 
-Written and applied, **never compiled**: the build was stopped. The first step of the next session is
-`cargo build --profile play -p warcraft-survivors` and
-`cargo test --profile play --lib -p benilla-app survivors::`, then fix whatever the compiler says.
+Update 2026-11-29 evening: the batch below now **compiles with no warnings and all 44 unit tests
+pass** (test binary only, while the owner was playing). The game exe in `target\play\` was **not**
+rebuilt, so it does not have these yet. Next session, first run
+`cargo build --profile play -p warcraft-survivors` with the game closed, then playtest them.
 
 | Feature | Files | What it does | Test written |
 |---|---|---|---|
@@ -24,10 +25,6 @@ Written and applied, **never compiled**: the build was stopped. The first step o
 | Augment / Annul (VISION 8.8) | `items.rs`, `forge.rs` | Smith Argus adds one random affix if there is room, or removes one random ranked affix; gold only | annul a Rare bare, augment back to 3+3 |
 | Loot filter (VISION 8.12) | `items.rs`, `combat.rs`, `mod.rs` | every drop gets a label class; `L` cycles Normal / Show all / Strict; hold `Alt` to see everything | label classes and visibility rules |
 | Atlas (VISION 8.13) | `waypoint.rs`, `mod.rs`, `save.rs` | best boss tier per zone, 3 stars per zone (Tier 3/6/9 bosses), each star +1 passive point and +1% magic find; zones unlock along Elwynn -> Westfall -> Duskwood -> Stranglethorn -> Un'Goro -> Silithus (previous zone's Tier 2 boss) | unlock chain and star counting |
-
-Likely compile snags to look at first: the `TreeUiBtn::Highlight` match in `skill_tree_input`,
-`state` borrowed inside the tree builder's closures, and `loot_labels` now taking
-`(Res<ButtonInput<KeyCode>>, Res<Run>)` as one tuple parameter.
 
 **Playtest note for the atlas:** locking can surprise you. Any zone you have visited stays open, but
 a fresh character can only travel to Elwynn (and its own start zone) until Elwynn's Tier 2 boss falls.

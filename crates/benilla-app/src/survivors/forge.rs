@@ -20,11 +20,13 @@ const FORGE_ORANGE: Color = Color::srgb(1.0, 0.62, 0.25);
 /// instead of gold.
 pub(super) const ORB_NAMES: [&str; 3] = ["Orb of Reforging", "Orb of Ascension", "Orb of Imbuing"];
 
-fn orb_for(what: Craft) -> usize {
+/// The orb that pays for a craft; Augment and Annul take gold only.
+fn orb_for(what: Craft) -> Option<usize> {
     match what {
-        Craft::Reforge => 0,
-        Craft::Upgrade => 1,
-        Craft::Imbue => 2,
+        Craft::Reforge => Some(0),
+        Craft::Upgrade => Some(1),
+        Craft::Imbue => Some(2),
+        Craft::Augment | Craft::Annul => None,
     }
 }
 
@@ -107,16 +109,17 @@ pub(super) fn forge_clicks(
             let msg = match run.inv.bag.get(i).and_then(Option::as_ref).map(|it| what.cost(it)) {
                 None => "That slot is empty.".to_string(),
                 Some(Err(why)) => why.to_string(),
-                Some(Ok(cost)) if cost > gold && run.orbs[orb_for(what)] == 0 => {
-                    format!("{} costs {cost} gold or one {}.", what.label(), ORB_NAMES[orb_for(what)])
+                Some(Ok(cost)) if cost > gold && orb_for(what).is_none_or(|o| run.orbs[o] == 0) => {
+                    match orb_for(what) {
+                        Some(o) => format!("{} costs {cost} gold or one {}.", what.label(), ORB_NAMES[o]),
+                        None => format!("{} costs {cost} gold.", what.label()),
+                    }
                 }
                 Some(Ok(cost)) => {
                     // An orb pays first; gold only when out of orbs.
-                    let orb = orb_for(what);
-                    if run.orbs[orb] > 0 {
-                        run.orbs[orb] -= 1;
-                    } else {
-                        run.gold -= cost;
+                    match orb_for(what).filter(|&o| run.orbs[o] > 0) {
+                        Some(o) => run.orbs[o] -= 1,
+                        None => run.gold -= cost,
                     }
                     let r = &mut *run;
                     let it = r.inv.bag[i].as_mut().expect("checked above");
@@ -284,8 +287,14 @@ pub(super) fn build_forge(
                         for &(stat, v) in &it.mods {
                             col.spawn(hud::text_bundle(f, items::mod_text(stat, v), 12.5, GREEN));
                         }
-                        for what in [Craft::Reforge, Craft::Upgrade, Craft::Imbue] {
-                            let orbs = run.orbs[orb_for(what)];
+                        for what in [
+                            Craft::Reforge,
+                            Craft::Upgrade,
+                            Craft::Imbue,
+                            Craft::Augment,
+                            Craft::Annul,
+                        ] {
+                            let orbs = orb_for(what).map_or(0, |o| run.orbs[o]);
                             let (cost_text, ok) = match what.cost(it) {
                                 Ok(_) if orbs > 0 => (format!("1 orb ({orbs} held)"), true),
                                 Ok(c) => (format!("{c}g"), run.gold >= c),
@@ -411,5 +420,25 @@ mod tests {
         assert!(Craft::Upgrade.cost(&epic).is_err(), "epic is the forge's ceiling");
         craft(&mut rng, &mut epic, Craft::Reforge);
         assert_eq!(epic.rarity, Rarity::Epic);
+    }
+
+    #[test]
+    fn augment_adds_and_annul_removes_a_ranked_affix() {
+        let mut rng = Rng::default();
+        let mut it = items::roll_gear_for_level(&mut rng, 30, items::Slot::Chest, 0, Rarity::Rare);
+        // Annul until bare, then augment back up to the cap.
+        while Craft::Annul.cost(&it).is_ok() {
+            let before = it.mods.len();
+            items::craft(&mut rng, &mut it, Craft::Annul);
+            assert_eq!(it.mods.len(), before - 1);
+            assert_eq!(it.mods.len(), it.tiers.len());
+        }
+        let mut added = 0;
+        while Craft::Augment.cost(&it).is_ok() && added < 10 {
+            items::craft(&mut rng, &mut it, Craft::Augment);
+            added += 1;
+        }
+        assert_eq!(added, 2 * items::MAX_PER_SIDE, "a Rare fills three prefixes and three suffixes");
+        assert!(Craft::Augment.cost(&it).is_err(), "full items refuse Augment");
     }
 }

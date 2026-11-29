@@ -158,6 +158,12 @@ fn encode(run: &Run, stash: &super::town::Stash) -> String {
         ),
         format!("tier\t{}", run.tier),
         format!("orbs\t{}\t{}\t{}", run.orbs[0], run.orbs[1], run.orbs[2]),
+        // Local mod (VISION 8.13): the atlas.
+        format!("seen\t{}\t{}", run.zones_seen, run.stars_claimed),
+        format!(
+            "atlas\t{}",
+            run.zone_best.iter().map(|t| t.to_string()).collect::<Vec<_>>().join("\t")
+        ),
     ];
     for (i, it) in run.inv.gear.iter().enumerate() {
         if let Some(it) = it {
@@ -220,6 +226,14 @@ fn decode_into(text: &str, run: &mut Run, stash: &mut super::town::Stash) -> boo
                         run.skill_xp.insert(def.key, xp);
                     }
                 }
+            }
+            "seen" => {
+                let mut w = rest.split('\t');
+                run.zones_seen = w.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                run.stars_claimed = w.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+            }
+            "atlas" => {
+                run.zone_best = rest.split('\t').map(|x| x.parse().unwrap_or(0)).collect();
             }
             "orbs" => {
                 for (i, w) in rest.split('\t').take(3).enumerate() {
@@ -334,7 +348,11 @@ mod tests {
         run.tier = 4;
         run.orbs = [2, 0, 5];
         run.skill_xp.insert(data::ABILITIES[0].key, 77.5);
-        run.tree = [0b1011, 0, 7, 1 << 40, 0, 1 << 5, 0, 0];
+        run.tree[0] = 0b1011;
+        run.tree[2] = 7;
+        run.tree[3] = 1 << 40;
+        run.tree[5] = 1 << 5;
+        run.tree[12] = 1 << 9;
         run.inv.gear[0] = Some(roll_gear_for_level(&mut rng, 9, Slot::Weapon, 0, Rarity::Epic));
         run.inv.gear[5] = Some(roll_unique(&mut rng, 9));
         run.inv.skills[0] = Some(Item::skill(data::ABILITIES[0].key, 3));

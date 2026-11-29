@@ -12,10 +12,10 @@ use bevy::prelude::*;
 use super::data::Stat;
 use super::{hud, Phase, Run};
 
-pub(super) const TREE_SIZE: f32 = 1800.0;
-pub(super) const CENTER: f32 = 900.0;
-/// Words in `Run::tree`: room for 512 nodes. Old saves wrote 4 words and still load.
-pub(super) const TREE_WORDS: usize = 8;
+pub(super) const TREE_SIZE: f32 = 2600.0;
+pub(super) const CENTER: f32 = 1300.0;
+/// Words in `Run::tree`: room for 1024 nodes. Older saves wrote 4 or 8 words and still load.
+pub(super) const TREE_WORDS: usize = 16;
 /// The clear gap kept between the edges of any two node circles.
 const NODE_GAP: f32 = 14.0;
 
@@ -467,14 +467,16 @@ fn build_graph() -> Graph {
 
     // Local mod (VISION 8.10): the outer ring of cluster wheels, appended after the original
     // nodes so saved allocations keep their indices.
+    let mut ring1_hubs: Vec<Vec<usize>> = Vec::new();
     for (sector, base_deg, rim, themes) in [
         (Sector::Strength, -150.0, str_rim, &STR_WHEELS),
         (Sector::Agility, -30.0, agi_rim, &AGI_WHEELS),
         (Sector::Intelligence, 90.0, int_rim, &INT_WHEELS),
     ] {
+        let mut hubs = Vec::new();
         for (k, (&anchor, &theme)) in rim.iter().zip(themes.iter()).enumerate() {
             let off = -40.0 + 20.0 * k as f32;
-            wheel(
+            hubs.push(wheel(
                 &mut nodes,
                 &mut links,
                 anchor,
@@ -483,16 +485,91 @@ fn build_graph() -> Graph {
                 615.0,
                 sector,
                 theme,
-            );
+            ));
         }
+        ring1_hubs.push(hubs);
     }
+    let mut hybrid_outer = Vec::new();
     for (k, (inner, outer)) in [(n_bridge, n_outer), (e_bridge, e_outer), (w_bridge, w_outer)]
         .into_iter()
         .enumerate()
     {
         let deg = [-90.0, 30.0, 150.0][k];
         wheel(&mut nodes, &mut links, inner, deg, 395.0, 300.0, Sector::Hybrid, HYBRID_WHEELS[k * 2]);
-        wheel(&mut nodes, &mut links, outer, deg, 700.0, 615.0, Sector::Hybrid, HYBRID_WHEELS[k * 2 + 1]);
+        hybrid_outer.push(wheel(
+            &mut nodes,
+            &mut links,
+            outer,
+            deg,
+            700.0,
+            615.0,
+            Sector::Hybrid,
+            HYBRID_WHEELS[k * 2 + 1],
+        ));
+    }
+
+    // Local mod (VISION 8.10, second growth): two more rings of wheels and six far keystones,
+    // again appended after everything before them.
+    let wings = [
+        (Sector::Strength, -150.0, &STR_RING2, &STR_RING3, STR_KEYS),
+        (Sector::Agility, -30.0, &AGI_RING2, &AGI_RING3, AGI_KEYS),
+        (Sector::Intelligence, 90.0, &INT_RING2, &INT_RING3, INT_KEYS),
+    ];
+    for (w, (sector, base_deg, ring2, ring3, keys)) in wings.into_iter().enumerate() {
+        // Ring 2: seven wheels 16 degrees apart, each fed by the nearest ring-1 hub.
+        let mut hubs2 = Vec::new();
+        for (k, &theme) in ring2.iter().enumerate() {
+            let off = -48.0 + 16.0 * k as f32;
+            let from = (((off + 40.0) / 20.0).round() as usize).min(4);
+            hubs2.push(wheel(
+                &mut nodes,
+                &mut links,
+                ring1_hubs[w][from],
+                base_deg + off,
+                900.0,
+                805.0,
+                sector,
+                theme,
+            ));
+        }
+        // Ring 3: five wheels 20 degrees apart, fed by the nearest ring-2 hub.
+        let mut hubs3 = Vec::new();
+        for (k, &theme) in ring3.iter().enumerate() {
+            let off = -40.0 + 20.0 * k as f32;
+            let from = (((off + 48.0) / 16.0).round() as usize).min(6);
+            hubs3.push(wheel(
+                &mut nodes,
+                &mut links,
+                hubs2[from],
+                base_deg + off,
+                1090.0,
+                995.0,
+                sector,
+                theme,
+            ));
+        }
+        // Two far keystones, each at the end of the outermost wheels.
+        for (j, (name, stat, value)) in keys.into_iter().enumerate() {
+            let off: f32 = if j == 0 { -30.0 } else { 30.0 };
+            let t = (base_deg + off).to_radians();
+            nodes.push(NodeDef {
+                name,
+                stat,
+                value,
+                x: CENTER + t.cos() * 1210.0,
+                y: CENTER + t.sin() * 1210.0,
+                notable: true,
+                keystone: true,
+                sector,
+            });
+            let k = nodes.len() - 1;
+            links.push((hubs3[if j == 0 { 0 } else { 4 }], k));
+            links.push((hubs3[if j == 0 { 1 } else { 3 }], k));
+        }
+    }
+    for (k, &outer) in hybrid_outer.iter().enumerate() {
+        let deg = [-90.0, 30.0, 150.0][k];
+        wheel(&mut nodes, &mut links, outer, deg, 900.0, 805.0, Sector::Hybrid, HYBRID_RING2[k]);
     }
 
     relax(&mut nodes);
@@ -533,6 +610,67 @@ const HYBRID_WHEELS: [Theme; 6] = [
     ("Seal of Command", Stat::PhysAmp, 0.18),
 ];
 
+const STR_RING2: [Theme; 7] = [
+    ("Earthshaker", Stat::Area, 0.14),
+    ("Iron Will", Stat::MaxHp, 0.14),
+    ("Mortal Strike", Stat::Damage, 16.0),
+    ("Shield Slam", Stat::Armor, 8.0),
+    ("Sweeping Strikes", Stat::DoubleHit, 0.09),
+    ("Deep Wounds", Stat::PhysAmp, 0.20),
+    ("Last Stand", Stat::MaxHp, 0.16),
+];
+const STR_RING3: [Theme; 5] = [
+    ("Avatar", Stat::Strength, 18.0),
+    ("Thunder Clap", Stat::Area, 0.16),
+    ("Execute", Stat::Damage, 18.0),
+    ("Bulwark", Stat::Armor, 9.0),
+    ("Blood Craze", Stat::LifeLeech, 0.015),
+];
+const AGI_RING2: [Theme; 7] = [
+    ("Aimed Shot", Stat::CritMult, 0.30),
+    ("Rapid Fire", Stat::Haste, 0.11),
+    ("Cheap Shot", Stat::Crit, 0.07),
+    ("Sprint", Stat::Speed, 0.11),
+    ("Slice and Dice", Stat::Haste, 0.11),
+    ("Ambidexterity", Stat::DoubleHit, 0.09),
+    ("Lethal Shots", Stat::Crit, 0.07),
+];
+const AGI_RING3: [Theme; 5] = [
+    ("Vanish", Stat::Dodge, 0.08),
+    ("Trueshot", Stat::PhysAmp, 0.20),
+    ("Volley", Stat::Area, 0.14),
+    ("Cold Blood", Stat::CritMult, 0.35),
+    ("Adrenaline Rush", Stat::Haste, 0.12),
+];
+const INT_RING2: [Theme; 7] = [
+    ("Pyroblast", Stat::FireAmp, 0.22),
+    ("Ice Barrier", Stat::FrostAmp, 0.22),
+    ("Shadowform", Stat::ShadowAmp, 0.22),
+    ("Holy Fire", Stat::HolyAmp, 0.22),
+    ("Starfire", Stat::NatureAmp, 0.22),
+    ("Arcane Power", Stat::SpellAmp, 0.20),
+    ("Presence of Mind", Stat::Haste, 0.10),
+];
+const INT_RING3: [Theme; 5] = [
+    ("Combustion", Stat::FireAmp, 0.26),
+    ("Icy Veins", Stat::Haste, 0.11),
+    ("Mind Flay", Stat::ShadowAmp, 0.26),
+    ("Lightwell", Stat::Regen, 2.0),
+    ("Hurricane", Stat::Area, 0.16),
+];
+const HYBRID_RING2: [Theme; 3] = [
+    ("Whirlwind", Stat::Area, 0.14),
+    ("Arcane Shot", Stat::SpellAmp, 0.16),
+    ("Holy Strength", Stat::Strength, 16.0),
+];
+/// The far keystones, two per wing; their bonus and price live in [`keystone_extras`].
+const STR_KEYS: [Theme; 2] = [("Unbreakable", Stat::Armor, 14.0), ("Bloodlust", Stat::Damage, 30.0)];
+const AGI_KEYS: [Theme; 2] = [("Ghost Step", Stat::Speed, 0.15), ("Eagle's Talons", Stat::CritMult, 0.40)];
+const INT_KEYS: [Theme; 2] = [
+    ("Elemental Overload", Stat::SpellAmp, 0.30),
+    ("Mind over Matter", Stat::Intelligence, 30.0),
+];
+
 /// The name of a ring minor that carries `stat`.
 fn theme_minor(stat: Stat) -> &'static str {
     match stat {
@@ -551,6 +689,13 @@ fn theme_minor(stat: Stat) -> &'static str {
         Stat::HolyAmp => "Radiance",
         Stat::NatureAmp => "Thornroot",
         Stat::SpellAmp => "Spellcraft",
+        Stat::Area => "Wide Reach",
+        Stat::Strength => "Might",
+        Stat::Agility => "Grace",
+        Stat::Intelligence => "Wisdom",
+        Stat::Dodge => "Evasion",
+        Stat::Regen => "Renewal",
+        Stat::LifeLeech => "Bloodletting",
         _ => "Attunement",
     }
 }
@@ -568,7 +713,7 @@ fn wheel(
     path_r: f32,
     sector: Sector,
     (name, stat, value): Theme,
-) {
+) -> usize {
     let polar = |a: f32, rad: f32| {
         let t = a.to_radians();
         (CENTER + t.cos() * rad, CENTER + t.sin() * rad)
@@ -615,6 +760,7 @@ fn wheel(
     let hub = push(nodes, name, stat, value, (cx, cy), true);
     links.push((ring[2], hub));
     links.push((ring[4], hub));
+    hub
 }
 
 /// Push apart any two nodes closer than their radii plus [`NODE_GAP`]; the Origin stays put.
@@ -708,6 +854,8 @@ pub(super) struct SkillTreeState {
     last_cursor: Vec2,
     last_version: u32,
     last_open: bool,
+    /// Local mod: the lit stat family, if any.
+    pub highlight: Option<usize>,
 }
 
 impl Default for SkillTreeState {
@@ -720,6 +868,7 @@ impl Default for SkillTreeState {
             last_cursor: Vec2::ZERO,
             last_version: u32::MAX,
             last_open: false,
+            highlight: None,
         }
     }
 }
@@ -736,10 +885,34 @@ pub(super) struct SkillTreeCanvas;
 #[derive(Component)]
 pub(super) struct TreeNodeBtn(pub usize);
 
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 pub(super) enum TreeUiBtn {
     Close,
     ResetView,
+    /// Local mod (VISION 8.10): light up every node of one stat family.
+    Highlight(usize),
+}
+
+/// Stat families the header can light up (the PoE search, without typing).
+pub(super) const HIGHLIGHTS: [(&str, &[Stat]); 8] = [
+    ("Life", &[Stat::MaxHp, Stat::Regen, Stat::LifeLeech, Stat::Strength]),
+    ("Defence", &[Stat::Armor, Stat::Fortify, Stat::Dodge]),
+    ("Crit", &[Stat::Crit, Stat::CritMult]),
+    ("Speed", &[Stat::Speed, Stat::Haste, Stat::Agility]),
+    ("Spell", &[Stat::SpellAmp, Stat::Intelligence, Stat::Growth]),
+    (
+        "Elemental",
+        &[Stat::FireAmp, Stat::FrostAmp, Stat::ShadowAmp, Stat::HolyAmp, Stat::NatureAmp],
+    ),
+    ("Physical", &[Stat::PhysAmp, Stat::Damage, Stat::DoubleHit]),
+    ("Area", &[Stat::Area, Stat::Reach]),
+];
+
+/// Whether node `n` belongs to highlight family `k` (by its own stat or a keystone's extras).
+pub(super) fn lit(n: &NodeDef, k: usize) -> bool {
+    let Some((_, stats)) = HIGHLIGHTS.get(k) else { return false };
+    stats.contains(&n.stat)
+        || (n.keystone && keystone_extras(n.name).iter().any(|(s, v)| *v > 0.0 && stats.contains(s)))
 }
 
 pub(super) fn setup_skill_tree(mut commands: Commands) {
@@ -855,13 +1028,18 @@ pub(super) fn skill_tree_input(
                     state.pan = Vec2::ZERO;
                     state.zoom = 0.76;
                 }
+                TreeUiBtn::Highlight(k) => {
+                    state.highlight = if state.highlight == Some(*k) { None } else { Some(*k) };
+                    // Force a rebuild of the canvas with the new glow.
+                    state.last_version = u32::MAX;
+                }
             }
         }
     }
 
     for ev in wheel.read() {
         let delta = if ev.y > 0.0 { 1.1 } else { 0.9 };
-        state.zoom = (state.zoom * delta).clamp(0.45, 1.65);
+        state.zoom = (state.zoom * delta).clamp(0.25, 1.65);
     }
 
     if let Ok(win) = windows.single() {
@@ -873,7 +1051,7 @@ pub(super) fn skill_tree_input(
             } else if mouse.pressed(MouseButton::Left) && state.dragging {
                 let d = cursor - state.last_cursor;
                 state.moved += d.length();
-                state.pan = (state.pan + d).clamp(Vec2::splat(-750.0), Vec2::splat(750.0));
+                state.pan = (state.pan + d).clamp(Vec2::splat(-1250.0), Vec2::splat(1250.0));
                 state.last_cursor = cursor;
             }
         }
@@ -958,6 +1136,35 @@ pub(super) fn build_skill_tree(
                 ..default()
             })
             .with_children(|right| {
+                for (k, (label, _)) in HIGHLIGHTS.iter().enumerate() {
+                    let on = state.highlight == Some(k);
+                    right
+                        .spawn((
+                            Button,
+                            TreeUiBtn::Highlight(k),
+                            Node {
+                                padding: UiRect::axes(Val::Px(7.0), Val::Px(4.0)),
+                                border: UiRect::all(Val::Px(1.0)),
+                                border_radius: BorderRadius::all(Val::Px(4.0)),
+                                ..default()
+                            },
+                            BackgroundColor(if on {
+                                Color::srgb(0.10, 0.35, 0.40)
+                            } else {
+                                Color::srgb(0.10, 0.12, 0.18)
+                            }),
+                            BorderColor::all(Color::srgb(0.35, 0.85, 0.95)),
+                        ))
+                        .with_child((
+                            Text::new(*label),
+                            TextFont {
+                                font: font.clone(),
+                                font_size: 12.0,
+                                ..default()
+                            },
+                            TextColor(Color::srgb(0.75, 0.95, 1.0)),
+                        ));
+                }
                 right
                     .spawn((
                         Button,
@@ -1080,7 +1287,10 @@ pub(super) fn build_skill_tree(
             let avail = run.can_take(i);
             let size = node_size(n);
             let sc = n.sector.color();
-            let (bg, border) = if taken {
+            let glow = state.highlight.is_some_and(|k| lit(n, k));
+            let (bg, border) = if glow && !taken {
+                (Color::srgb(0.05, 0.30, 0.36), Color::srgb(0.35, 0.95, 1.0))
+            } else if taken {
                 (Color::srgb(0.24, 0.20, 0.06), Color::srgb(1.0, 0.85, 0.25))
             } else if avail {
                 (Color::srgb(0.10, 0.14, 0.22), sc)
@@ -1154,8 +1364,8 @@ mod tests {
     }
 
     #[test]
-    fn tree_has_340_plus_connected_nodes_within_bitset() {
-        assert!(NODES.len() >= 340, "expected >= 340 nodes, got {}", NODES.len());
+    fn tree_has_640_plus_connected_nodes_within_bitset() {
+        assert!(NODES.len() >= 640, "expected >= 640 nodes, got {}", NODES.len());
         assert!(NODES.len() <= TREE_WORDS * 64 - 1, "exceeded the bitset");
 
         let mut seen = HashSet::new();
@@ -1211,6 +1421,13 @@ pub(super) fn keystone_extras(name: &str) -> &'static [(Stat, f32)] {
         "Arcane Supremacy" => &[(Stat::SkillLevels, 1.0), (Stat::MaxHp, -0.12)],
         "Grand Magus" => &[(Stat::Area, 0.25), (Stat::Haste, -0.08)],
         "Prismatic Overlord" => &[(Stat::BossDamage, 0.30), (Stat::MaxHp, -0.08)],
+        // Local mod (VISION 8.10): the six far keystones.
+        "Unbreakable" => &[(Stat::Fortify, 0.10), (Stat::Speed, -0.12)],
+        "Bloodlust" => &[(Stat::DoubleHit, 0.15), (Stat::LifeLeech, 0.015), (Stat::MaxHp, -0.10)],
+        "Ghost Step" => &[(Stat::Dodge, 0.15), (Stat::Armor, -8.0)],
+        "Eagle's Talons" => &[(Stat::Crit, 0.10), (Stat::Haste, -0.10)],
+        "Elemental Overload" => &[(Stat::FireAmp, 0.30), (Stat::FrostAmp, 0.30), (Stat::MaxHp, -0.15)],
+        "Mind over Matter" => &[(Stat::Fortify, 0.15), (Stat::MaxHp, 0.10), (Stat::Might, -0.10)],
         _ => &[],
     }
 }

@@ -207,6 +207,7 @@ impl Plugin for SurvivorsPlugin {
                 Update,
                 (
                     waypoint::find_zones,
+                    waypoint::track_atlas,
                     waypoint::waypoint_clicks,
                     waypoint::waypoint_hover,
                     waypoint::build_waypoints,
@@ -536,6 +537,13 @@ pub(super) struct Run {
     /// Local mod (VISION 8.11): potion belt charges, and seconds left on each potion's effect.
     pub potion_charges: [f32; 5],
     pub potion_t: [f32; 5],
+    /// Local mod (VISION 8.12): the loot filter mode ([`items::FILTER_NAMES`]), cycled with `L`.
+    pub loot_filter: u8,
+    /// Local mod (VISION 8.13): the atlas: best boss tier per map, zones visited (bit per map),
+    /// and stars already paid out.
+    pub zone_best: Vec<u32>,
+    pub zones_seen: u32,
+    pub stars_claimed: u32,
 }
 
 impl Default for Run {
@@ -587,6 +595,10 @@ impl Default for Run {
             town_visits: 0,
             potion_charges: potions::full(),
             potion_t: [0.0; 5],
+            loot_filter: 0,
+            zone_best: Vec::new(),
+            zones_seen: 0,
+            stars_claimed: 0,
             road_boss_slain: false,
         }
     }
@@ -680,6 +692,8 @@ impl Run {
         s.shadow_amp += elem;
         s.holy_amp += elem;
         s.nature_amp += elem;
+        // Local mod (VISION 8.13): +1% magic find per atlas star.
+        s.magic_find += 0.01 * waypoint::total_stars(self) as f32;
         // Local mod (VISION 8.11): active potions last, so their multipliers see everything.
         potions::apply(&mut s, &self.potion_t);
         s

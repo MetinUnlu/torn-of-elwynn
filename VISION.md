@@ -393,7 +393,15 @@ so T1 is a find. Epic guarantees one affix at the best or second-best tier its l
 implicit scales gently with rarity; specials stay unranked. `Item::tiers` runs parallel to
 `mods`, is saved as a ninth field (old saves load with no tiers) and the tooltip prints
 "T2 prefix" on the right of each bonus, T1 orange and T2 purple. The forge's Reforge and Upgrade
-reroll tiers too. Still to do: bases with their own implicits, and the Augment and Annul crafts.
+reroll tiers too. Still to do: bases with their own implicits.
+
+**Augment and Annul (shipped).** Smith Argus gained PoE's two sharpest crafts, gold only (no orb,
+so they stay a gold sink): *Augment* (200 + 60 x ilvl) adds one random affix on a side that has
+room, rolling its tier by item level like a drop; *Annul* (80 + 30 x ilvl) removes one random
+ranked affix: it may take the stat you hate, or your T1. Together they make a Rare a project:
+annul the junk suffix, augment and pray. The forge refuses an Augment on a full item and an Annul
+on an item without ranked affixes, with the reason. A test annuls a Rare bare and augments it
+back to exactly three prefixes and three suffixes.
 
 ### 8.9 Shop 2.0  **[shipped]** (`town.rs`)
 
@@ -414,7 +422,7 @@ and green gear only, never skills, gems or uniques; everything sold goes to buyb
 covers restock-per-visit, the guaranteed Rare, the featured premium, buyback order and slot
 gambling.
 
-### 8.10 Passive Tree 2.0  **[building]** (overlap fix and cluster ring shipped)
+### 8.10 Passive Tree 2.0  **[building]** (~670 nodes, three wheel rings, stat highlight shipped; masteries to do)
 
 **Problems today.** Some nodes overlap (positions computed on rings collide), and ~180 nodes is small
 for PoE-style planning.
@@ -437,7 +445,28 @@ Hundred Cuts; Intelligence: Living Bomb, Shatter, Shadow Weaving, Divine Fury, M
 path node from the wing's rim, a ring of six minors (the theme stat at a third of the notable's value,
 alternating with the wing's attribute) and the notable in the middle; and two hybrid wheels on each
 bridge (Bladestorm, Rampage, Arcane Archer, Trueshot Aura, Crusader Strike, Seal of Command). The
-tree went from 181 to 349 nodes. Still to do: masteries and the search box.
+tree went from 181 to 349 nodes.
+
+**Second growth.** Two more rings: seven themed wheels per wing at 900 px (Mortal Strike, Shield
+Slam, Last Stand; Aimed Shot, Slice and Dice; Pyroblast, Ice Barrier, Shadowform, ...) and five
+at 1090 px (Avatar, Execute, Blood Craze; Vanish, Cold Blood, Adrenaline Rush; Combustion, Icy
+Veins, Lightwell, Hurricane), each fed by the nearest wheel of the ring inside, plus a hybrid
+wheel on each bridge (Whirlwind, Arcane Shot, Holy Strength). At the very edge, **six far
+keystones**, two per wing, each with a price:
+
+| Keystone | Wing | Bonus | Price |
+|---|---|---|---|
+| Unbreakable | Strength | +14 armour, +10% fortify | -12% move speed |
+| Bloodlust | Strength | +30 damage, +15% extra strike, leech | -10% life |
+| Ghost Step | Agility | +15% speed, +15% dodge | -8 armour |
+| Eagle's Talons | Agility | +40% crit multiplier, +10% crit | -10% cast/attack speed |
+| Elemental Overload | Intelligence | +30% spell, fire and frost damage | -15% life |
+| Mind over Matter | Intelligence | +30 intelligence, +15% fortify, +10% life | -10% all damage |
+
+The canvas is 2600 px and the mask 1024 bits (`TREE_WORDS = 16`; old saves load). About 670
+nodes. **Stat highlight:** header buttons (Life, Defence, Crit, Speed, Spell, Elemental, Physical,
+Area) light every matching node cyan, keystones included by their bonuses: PoE's search, without
+typing. Still to do: masteries.
 
 ### 8.11 Potion Belt (PoE flasks in WoW clothing)  **[building]** (belt shipped; potion drops to do)
 
@@ -471,7 +500,7 @@ Swiftness multiplies the final speed. The belt sits bottom-left: icon, slot numb
 (green when a use is ready, red when short) and a gold edge while the potion acts; hovering shows
 its tooltip. Potion drops with mods are the second half.
 
-### 8.12 Loot Filter  **[building]** (T1 call-out shipped)
+### 8.12 Loot Filter  **[shipped]** (`items::label_shown`)
 
 **Why.** Density (§8.3) plus PoE-style affixes (§8.8) means many drops. PoE players live by their
 loot filter; without one, the screen fills with white boots.
@@ -484,9 +513,16 @@ are never hidden. Items with a **T1 affix** get a gold border on their label ("T
 
 **As built (first part).** Ground labels already hid white and green gear (the *Hide normal*
 setting is the default). Now any gear with a T1 affix is labelled even when it is Magic, and its
-label reads "T1  <name>". The `Alt` show-all and the *Strict* setting are still to do.
+label reads "T1  <name>".
 
-### 8.13 Atlas of Roads (zone progression)  **[designed]**
+**Second part.** Every drop now gets a label with a class: *Junk* (white and green gear), *Normal*
+(Rares), *Outlevelled* (Rares five or more levels under the hero when they dropped) and *Always*
+(Epics, uniques, skills, gems and anything with a T1 affix). `L` cycles the filter, with a banner:
+*Normal* hides Junk; *Show all* hides nothing; *Strict* also hides outlevelled Rares. Holding `Alt`
+shows every label whatever the mode, PoE's habit. Hidden items are still picked up by walking
+over them; the filter only quiets the screen. Not saved across sessions yet.
+
+### 8.13 Atlas of Roads (zone progression)  **[shipped]** (`waypoint.rs`)
 
 **Why.** Tiers go up forever on one road; a long campaign wants a map of goals.
 
@@ -495,3 +531,11 @@ cleared and a **completion star** for each of: boss killed at tier 3, 6 and 9. E
 permanent +1% magic find and one passive point (the PoE atlas-bonus feeling). Zone unlocks follow
 WoW's level path: Elwynn -> Westfall (tier 2 cleared) -> Duskwood (tier 4) -> Stranglethorn ->
 Un'Goro -> Silithus. Saved with the character.
+
+**As built.** `Run::zone_best` keeps the highest tier whose road boss fell in each zone,
+`Run::zones_seen` the zones visited, and `Run::stars_claimed` the stars already paid; all three are
+saved. `track_atlas` watches for a fallen boss and pays each new star at once (+1 passive point,
+banner); `Run::stats` adds +1% magic find per star. The waypoint screen shows every zone's best
+tier and stars, and an atlas line with the total. Locked zones appear dimmed with the reason
+("Locked: slay Westfall's Tier 2 boss"); clicking one repeats it. A zone you have visited stays
+open, and zones off the path are always open. A unit test walks the unlock chain.

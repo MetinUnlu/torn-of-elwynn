@@ -37,6 +37,8 @@ pub(super) enum WaypointAction {
     Road,
     /// Travel to another zone's town.
     Zone(usize),
+    /// A zone the atlas has not opened yet.
+    Locked(usize),
     Close,
 }
 
@@ -190,16 +192,33 @@ pub(super) fn build_waypoints(
             }
             for i in others {
                 let m = &data::MAPS[i];
-                row(
-                    panel,
-                    f,
-                    WaypointAction::Zone(i),
-                    m.name,
-                    &format!("{}  -  start in its town, Tier {} monsters", m.zone, run.tier),
-                    GOLD,
-                    false,
+                let atlas = format!(
+                    "best Tier {}  -  stars {}/3",
+                    best_tier(&run, i),
+                    stars(&run, i)
                 );
+                match unlock(&run, i) {
+                    Ok(()) => row(
+                        panel,
+                        f,
+                        WaypointAction::Zone(i),
+                        m.name,
+                        &format!("{}  -  {atlas}  -  Tier {} monsters", m.zone, run.tier),
+                        GOLD,
+                        false,
+                    ),
+                    Err(why) => row(panel, f, WaypointAction::Locked(i), m.name, &why, DIM, true),
+                }
             }
+            panel.spawn(hud::text_bundle(
+                f,
+                format!(
+                    "Atlas: {} stars. Each star: +1 passive point, +1% magic find (bosses at Tier 3, 6, 9).",
+                    total_stars(&run)
+                ),
+                11.5,
+                ARCANE,
+            ));
             row(
                 panel,
                 f,
@@ -258,7 +277,7 @@ pub(super) fn waypoint_hover(
 ) {
     for (i, a, mut bg) in &mut rows {
         bg.0 = match (i, a) {
-            (Interaction::None, WaypointAction::Close) => ROW_HERE,
+            (Interaction::None, WaypointAction::Close | WaypointAction::Locked(_)) => ROW_HERE,
             (Interaction::None, _) => ROW,
             _ => ROW_HOT,
         };
@@ -296,6 +315,12 @@ pub(super) fn waypoint_clicks(
     let road: Vec<Entity> = road_things.iter().collect();
     match action {
         WaypointAction::Close => next.set(Phase::Playing),
+        WaypointAction::Locked(i) => {
+            if let Err(why) = unlock(&run, i) {
+                run.banner = Some((why, 2.5));
+                run.version += 1;
+            }
+        }
         WaypointAction::Road => {
             let Ok((mut tf, mut hm)) = hero_q.single_mut() else { return };
             super::town::advance_tier_if_done(
@@ -329,9 +354,116 @@ pub(super) fn waypoint_clicks(
     }
 }
 
+// ---- Local mod (VISION 8.13): the Atlas of Roads ----
+
+/// The campaign path through the zones that load, by map name: each unlocks when the one before
+/// it has had its tier-2 boss killed.
+pub(super) const ATLAS_PATH: [&str; 6] = [
+    "Elwynn Forest",
+    "Westfall",
+    "Duskwood",
+    "Gurubashi Arena",
+    "Fire Plume Ridge",
+    "Gates of Ahn'Qiraj",
+];
+/// Boss tiers that earn a completion star in a zone.
+pub(super) const STAR_TIERS: [u32; 3] = [3, 6, 9];
+/// The tier of the previous zone's boss that opens the next zone.
+const UNLOCK_TIER: u32 = 2;
+
+/// The highest tier whose boss fell in map `i` (0 for none).
+pub(super) fn best_tier(run: &Run, i: usize) -> u32 {
+    run.zone_best.get(i).copied().unwrap_or(0)
+}
+
+/// Stars earned in map `i`.
+pub(super) fn stars(run: &Run, i: usize) -> u32 {
+    let best = best_tier(run, i);
+    STAR_TIERS.iter().filter(|&&t| best >= t).count() as u32
+}
+
+/// Stars across every zone.
+pub(super) fn total_stars(run: &Run) -> u32 {
+    (0..data::MAPS.len()).map(|i| stars(run, i)).sum()
+}
+
+/// Whether map `i` is open: a zone already visited, the first on the path, a zone off the path,
+/// or the next one after a zone whose tier-2 boss fell. Returns the reason when locked.
+pub(super) fn unlock(run: &Run, i: usize) -> Result<(), String> {
+    if run.zones_seen & (1u32 << i.min(31)) != 0 {
+        return Ok(());
+    }
+    let name = data::MAPS[i].name;
+    let Some(k) = ATLAS_PATH.iter().position(|n| *n == name) else {
+        return Ok(());
+    };
+    if k == 0 {
+        return Ok(());
+    }
+    let prev = ATLAS_PATH[k - 1];
+    let prev_i = data::MAPS.iter().position(|m| m.name == prev);
+    match prev_i {
+        Some(p) if best_tier(run, p) >= UNLOCK_TIER => Ok(()),
+        Some(_) => Err(format!("Locked: slay {prev}'s Tier {UNLOCK_TIER} boss")),
+        None => Ok(()),
+    }
+}
+
+/// Record a fallen road boss and the zone the hero stands in; pay out new stars (one passive
+/// point each; magic find is read from the star count in `Run::stats`).
+pub(super) fn track_atlas(selection: Res<Selection>, mut run: ResMut<Run>) {
+    let stage = selection.stage.min(data::MAPS.len() - 1);
+    if run.zone_best.len() < data::MAPS.len() {
+        run.zone_best.resize(data::MAPS.len(), 0);
+    }
+    let bit = 1u32 << stage.min(31);
+    if run.zones_seen & bit == 0 && run.level > 0 {
+        run.zones_seen |= bit;
+    }
+    if run.road_boss_slain && run.zone_best[stage] < run.tier {
+        run.zone_best[stage] = run.tier;
+    }
+    let total = total_stars(&run);
+    if total > run.stars_claimed {
+        let new = total - run.stars_claimed;
+        run.stars_claimed = total;
+        run.points += new;
+        run.version += 1;
+        run.banner = Some((
+            format!(
+                "Atlas star! {} now has {}/3. +{new} passive point, +1% magic find.",
+                data::MAPS[stage].name,
+                stars(&run, stage)
+            ),
+            4.0,
+        ));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn idx(name: &str) -> usize {
+        data::MAPS.iter().position(|m| m.name == name).expect(name)
+    }
+
+    #[test]
+    fn atlas_unlocks_follow_the_path_and_stars_count() {
+        let mut run = Run::default();
+        let (elwynn, westfall, duskwood) = (idx("Elwynn Forest"), idx("Westfall"), idx("Duskwood"));
+        run.zone_best = vec![0; data::MAPS.len()];
+        assert!(unlock(&run, elwynn).is_ok());
+        assert!(unlock(&run, westfall).is_err());
+        run.zone_best[elwynn] = 2;
+        assert!(unlock(&run, westfall).is_ok());
+        assert!(unlock(&run, duskwood).is_err());
+        run.zones_seen |= 1 << duskwood;
+        assert!(unlock(&run, duskwood).is_ok(), "a visited zone stays open");
+        run.zone_best[elwynn] = 7;
+        assert_eq!(stars(&run, elwynn), 2);
+        assert_eq!(total_stars(&run), 2);
+    }
 
     #[test]
     fn road_row_names_where_it_goes() {

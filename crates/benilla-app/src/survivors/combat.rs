@@ -161,6 +161,17 @@ pub(super) fn combat_input(
     if !playing {
         return;
     }
+    // Local mod (VISION 8.12): `L` cycles the loot filter.
+    if keys.just_pressed(KeyCode::KeyL) {
+        run.loot_filter = (run.loot_filter + 1) % super::items::FILTER_NAMES.len() as u8;
+        run.banner = Some((
+            format!(
+                "Loot filter: {} (hold Alt to show everything)",
+                super::items::FILTER_NAMES[usize::from(run.loot_filter)]
+            ),
+            2.5,
+        ));
+    }
     if keys.just_pressed(KeyCode::KeyZ) {
         combat.auto_cast = !combat.auto_cast;
         run.banner = Some((

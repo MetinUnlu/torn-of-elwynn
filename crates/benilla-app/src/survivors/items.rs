@@ -1119,6 +1119,28 @@ pub(super) enum Craft {
     Upgrade,
     /// Add one build-defining special the item does not have yet.
     Imbue,
+    /// Local mod (VISION 8.8): add one random affix if the item has room (PoE's Exalted Orb).
+    Augment,
+    /// Local mod (VISION 8.8): remove one random affix (PoE's Orb of Annulment).
+    Annul,
+}
+
+/// How many prefixes or suffixes an item may hold for its rarity.
+pub(super) fn side_cap(rarity: Rarity) -> usize {
+    match rarity {
+        Rarity::Common => 0,
+        Rarity::Uncommon => 1,
+        _ => MAX_PER_SIDE,
+    }
+}
+
+/// The item's ranked affixes on one side.
+fn side_count(it: &Item, side: Side) -> usize {
+    it.mods
+        .iter()
+        .zip(it.tiers.iter())
+        .filter(|((s, _), t)| **t > 0 && affix_side(*s) == Some(side))
+        .count()
 }
 
 impl Craft {
@@ -1127,6 +1149,8 @@ impl Craft {
             Craft::Reforge => "Reforge",
             Craft::Upgrade => "Upgrade Rarity",
             Craft::Imbue => "Imbue Special",
+            Craft::Augment => "Augment",
+            Craft::Annul => "Annul",
         }
     }
 
@@ -1135,6 +1159,8 @@ impl Craft {
             Craft::Reforge => "Reroll every bonus. Keeps the base, slot and rarity.",
             Craft::Upgrade => "Raise the quality one tier (up to Epic) and reroll at that tier.",
             Craft::Imbue => "Add a special (leech, dodge, +skills, projectiles...). Max 2 specials.",
+            Craft::Augment => "Add one random prefix or suffix, if the item has room. A gamble upward.",
+            Craft::Annul => "Remove one random prefix or suffix. Might take the one you hate, or the T1.",
         }
     }
 
@@ -1153,6 +1179,21 @@ impl Craft {
                 Rarity::Epic => Err("Already Epic: the forge cannot go higher."),
                 r => Ok(60 * lv * rarity_rank(r) * 2),
             },
+            Craft::Augment => {
+                let cap = side_cap(it.rarity);
+                if side_count(it, Side::Prefix) >= cap && side_count(it, Side::Suffix) >= cap {
+                    Err("No room: this item already has every prefix and suffix its rarity allows.")
+                } else {
+                    Ok(200 + 60 * lv)
+                }
+            }
+            Craft::Annul => {
+                if it.tiers.iter().all(|t| *t == 0) {
+                    Err("Nothing to annul: this item has no ranked affixes.")
+                } else {
+                    Ok(80 + 30 * lv)
+                }
+            }
             Craft::Imbue => {
                 let specials = it.mods.iter().filter(|(s, _)| SPECIALS.contains(s)).count();
                 if it.rarity == Rarity::Common {
@@ -1173,6 +1214,44 @@ pub(super) fn craft(rng: &mut Rng, it: &mut Item, what: Craft) {
     let ilvl = it.item_level.max(1);
     match what {
         Craft::Reforge => (it.mods, it.tiers) = roll_affixes(rng, ilvl, slot, it.rarity),
+        Craft::Augment => {
+            it.tiers.resize(it.mods.len(), 0);
+            let cap = side_cap(it.rarity);
+            let room: Vec<Side> = [Side::Prefix, Side::Suffix]
+                .into_iter()
+                .filter(|&sd| side_count(it, sd) < cap)
+                .collect();
+            if !room.is_empty() {
+                let side = room[rng.index(room.len())];
+                let pool: &[Stat] = match side {
+                    Side::Prefix => &PRIMARY_AND_AMP_STATS,
+                    Side::Suffix => &SECONDARY_AND_AMP_STATS,
+                };
+                let free: Vec<Stat> =
+                    pool.iter().copied().filter(|s| !it.mods.iter().any(|m| m.0 == *s)).collect();
+                if !free.is_empty() {
+                    let stat = free[rng.index(free.len())];
+                    let tier = roll_tier(rng, ilvl);
+                    let (lo, hi) = roll_range(stat);
+                    let lv = if scales_with_level(stat) {
+                        1.0 + 0.14 * (ilvl.saturating_sub(1) as f32)
+                    } else {
+                        1.0
+                    };
+                    it.mods.push((stat, rng.range(lo, hi) * TIER_MULT[usize::from(tier) - 1] * lv));
+                    it.tiers.push(tier);
+                }
+            }
+        }
+        Craft::Annul => {
+            it.tiers.resize(it.mods.len(), 0);
+            let ranked: Vec<usize> = (0..it.mods.len()).filter(|&k| it.tiers[k] > 0).collect();
+            if !ranked.is_empty() {
+                let k = ranked[rng.index(ranked.len())];
+                it.mods.remove(k);
+                it.tiers.remove(k);
+            }
+        }
         Craft::Upgrade => {
             it.rarity = match it.rarity {
                 Rarity::Common => Rarity::Uncommon,
@@ -1625,29 +1704,68 @@ mod tests {
 
 /// A screen label following one ground item.
 #[derive(Component)]
-pub(super) struct LootLabel(Entity);
+pub(super) struct LootLabel(Entity, LabelClass);
+
+/// Local mod (VISION 8.12): how a drop's label behaves under the loot filter.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum LabelClass {
+    /// White and green gear: shown only on "Show all" or while Alt is held.
+    Junk,
+    /// Rare gear: hidden on "Strict" when well below the hero's level.
+    Normal,
+    /// Rare gear five or more levels under the hero (hidden on "Strict").
+    Outleveled,
+    /// Epics, uniques, skills, gems and anything with a T1 affix: never hidden.
+    Always,
+}
+
+/// The loot filter modes, cycled with `L`.
+pub(super) const FILTER_NAMES: [&str; 3] = ["Normal (hide white and green)", "Show all", "Strict (also hide outlevelled Rares)"];
+
+/// Whether a label of `class` shows under filter `mode`, with Alt held or not.
+pub(super) fn label_shown(class: LabelClass, mode: u8, alt: bool) -> bool {
+    if alt || mode == 1 {
+        return true;
+    }
+    match class {
+        LabelClass::Always | LabelClass::Normal => true,
+        LabelClass::Outleveled => mode != 2,
+        LabelClass::Junk => false,
+    }
+}
 
 /// The ground item already has its label.
 #[derive(Component)]
 pub(super) struct Labeled;
 
-fn label_for(it: &Item, spells: Option<&crate::ui_action::Spells>) -> Option<(String, Color)> {
+fn label_for(
+    it: &Item,
+    spells: Option<&crate::ui_action::Spells>,
+    hero_level: u32,
+) -> (String, Color, LabelClass) {
     match it.kind {
-        // Local mod (VISION 8.12): white and green gear stay unlabelled unless they carry a T1
-        // affix, which is called out on the ground ("T1  Runed Boots of the Bear").
+        // Local mod (VISION 8.12): every drop gets a label; the filter decides who sees it. A T1
+        // affix is called out on the ground ("T1  Runed Boots of the Bear") and never hidden.
         ItemKind::Gear(_) => {
             let t1 = it.tiers.contains(&1);
-            match it.rarity {
-                Rarity::Common | Rarity::Uncommon if !t1 => None,
-                r if t1 => Some((format!("T1  {}", it.name), r.color())),
-                r => Some((it.name.clone(), r.color())),
+            let r = it.rarity;
+            if t1 {
+                return (format!("T1  {}", it.name), r.color(), LabelClass::Always);
             }
+            let class = match r {
+                Rarity::Common | Rarity::Uncommon => LabelClass::Junk,
+                Rarity::Rare if it.item_level + 5 <= hero_level => LabelClass::Outleveled,
+                Rarity::Rare => LabelClass::Normal,
+                Rarity::Epic | Rarity::Legendary => LabelClass::Always,
+            };
+            (it.name.clone(), r.color(), class)
         }
-        ItemKind::Skill(_) => Some((
+        ItemKind::Skill(_) => (
             format!("Skill: {}", item_name(it, spells)),
             Color::srgb(0.35, 0.85, 1.0),
-        )),
-        ItemKind::Support(g) => Some((g.name().to_string(), g.color())),
+            LabelClass::Always,
+        ),
+        ItemKind::Support(g) => (g.name().to_string(), g.color(), LabelClass::Always),
     }
 }
 
@@ -1661,15 +1779,15 @@ pub(super) fn loot_labels(
     targets: Query<&Transform, With<GroundItem>>,
     cams: Query<(&Camera, &Transform), With<benilla_world::view::WorldCamera>>,
     mut labels: Query<(Entity, &LootLabel, &mut Node, &mut Visibility)>,
+    (keys, run): (Res<ButtonInput<KeyCode>>, Res<super::Run>),
 ) {
     let Some(font) = font else { return };
+    let alt = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
     for (e, g) in &fresh {
         commands.entity(e).insert(Labeled);
-        let Some((text, color)) = label_for(&g.item, spells.as_deref()) else {
-            continue;
-        };
+        let (text, color, class) = label_for(&g.item, spells.as_deref(), run.level);
         commands.spawn((
-            LootLabel(e),
+            LootLabel(e, class),
             Node {
                 position_type: PositionType::Absolute,
                 padding: UiRect::axes(Val::Px(5.0), Val::Px(1.0)),
@@ -1683,7 +1801,7 @@ pub(super) fn loot_labels(
     }
     let Ok((cam, cam_tf)) = cams.single() else { return };
     let s = ui_scale.0.max(0.01);
-    for (label, LootLabel(target), mut node, mut vis) in &mut labels {
+    for (label, LootLabel(target, class), mut node, mut vis) in &mut labels {
         let Ok(tf) = targets.get(*target) else {
             // Picked up or gone: the label goes with it.
             commands.entity(label).despawn();
@@ -1692,7 +1810,7 @@ pub(super) fn loot_labels(
         let at = cam
             .world_to_viewport(&GlobalTransform::from(*cam_tf), tf.translation + Vec3::Y * 1.3)
             .ok();
-        let want = if at.is_some() {
+        let want = if at.is_some() && label_shown(*class, run.loot_filter, alt) {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -1761,9 +1879,18 @@ mod label_tests {
         let mut rng = Rng::default();
         let mut it = roll_gear_for_level(&mut rng, 40, Slot::Feet, 0, Rarity::Uncommon);
         it.tiers = vec![0, 3];
-        assert!(label_for(&it, None).is_none(), "plain magic boots stay quiet");
+        let (_, _, class) = label_for(&it, None, 1);
+        assert_eq!(class, LabelClass::Junk, "plain magic boots stay quiet");
+        assert!(!label_shown(class, 0, false) && label_shown(class, 0, true) && label_shown(class, 1, false));
         it.tiers = vec![0, 1];
-        let (text, _) = label_for(&it, None).expect("a T1 label");
-        assert!(text.starts_with("T1"));
+        let (text, _, class) = label_for(&it, None, 1);
+        assert!(text.starts_with("T1") && class == LabelClass::Always);
+        assert!(label_shown(class, 2, false), "a T1 survives Strict");
+        let rare = roll_gear_for_level(&mut rng, 3, Slot::Feet, 0, Rarity::Rare);
+        if !rare.tiers.contains(&1) {
+            let (_, _, c) = label_for(&rare, None, 20);
+            assert_eq!(c, LabelClass::Outleveled);
+            assert!(label_shown(c, 0, false) && !label_shown(c, 2, false));
+        }
     }
 }

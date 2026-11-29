@@ -13,6 +13,7 @@
 | Playing | **Shift+1..5** | drink a potion from the belt (bottom-left); kills refill charges, town fills them |
 | Playing | **Tab** | target the nearest enemy; press again to cycle outward |
 | Playing | **left-click** an enemy | select it as your target (click empty ground to clear) |
+| Playing | **L** / hold **Alt** | cycle the loot filter (normal, show all, strict) / show every drop's label |
 | Playing | **Z** | toggle Auto-cast (skills fire by themselves, the old survivor mode) |
 | Playing | **T** (or **Town** button) | recall to town; the Map Portal then takes you back to where you left |
 | Playing | **F** (from level 5) | your class's movement spell: Blink, Charge… aim at the cursor |

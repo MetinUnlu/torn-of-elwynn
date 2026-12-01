@@ -799,3 +799,9 @@ The autosave runs every 15 s while playing, and the pause menu's Quit exits at o
 craft, a purchase or a stash move just before quitting could be lost. Opening the pause menu now
 saves immediately, but only once the class's save has been loaded, so an empty run can never
 overwrite a character.
+
+### 8.29 Boss Health Bar  **[shipped]** (`boss_bar.rs`)
+
+With three moves and an enrage, a boss fight needs a clock. While the road's boss is awake, a
+wide bar at the top centre shows its name and health in percent; below 30% the bar turns
+orange-red and reads "ENRAGED". It hides when the boss dies or the hero leaves.

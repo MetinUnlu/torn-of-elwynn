@@ -7,6 +7,7 @@
 mod abilities;
 mod admin;
 mod auto;
+mod boss_bar;
 mod cards;
 mod combat;
 mod data;
@@ -186,6 +187,7 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(OnEnter(Phase::Waypoint), pause)
             .add_systems(OnEnter(Phase::WorldMap), pause)
             .add_systems(Startup, potions::setup_belt.after(hud::setup_hud))
+            .add_systems(Update, boss_bar::boss_bar.after(WorldStage::Input))
             .init_resource::<help::HelpState>()
             .add_systems(Update, help::help_card.after(WorldStage::Input))
             .init_resource::<road_events::RoadEvents>()

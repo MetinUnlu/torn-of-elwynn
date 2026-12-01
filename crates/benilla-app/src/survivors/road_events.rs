@@ -100,7 +100,7 @@ pub(super) fn take_shrine(run: &mut Run, kind: ShrineKind) {
         Some(k) => run.shrine_t[k] = kind.secs(),
         None => {
             run.hp = run.stats().max_hp;
-            run.potion_charges = super::potions::full();
+            run.potion_charges = super::potions::full_for(&run.potion_mods);
         }
     }
     run.banner = Some((format!("{}: {}", kind.name(), kind.blurb()), 3.0));

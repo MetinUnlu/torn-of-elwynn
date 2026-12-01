@@ -497,7 +497,7 @@ like any node; clicking it again switches the effect for free, so a build can re
 without a respec. The tooltip lists all three, the chosen one marked. The choice is saved
 (`mastery` line). A test checks each mastery exists once and that switching moves the stats.
 
-### 8.11 Potion Belt (PoE flasks in WoW clothing)  **[building]** (belt shipped; potion drops to do)
+### 8.11 Potion Belt (PoE flasks in WoW clothing)  **[shipped]** (belt and reagent mods)
 
 **Why.** With manual combat the hero needs an answer to a bad pull other than "recall". PoE's flask
 belt is that answer, and WoW already has the art and the fantasy: healing potions, mana potions,
@@ -527,7 +527,15 @@ nothing; effects expire. HUD: the charge bars visible at a glance.
 and fill on arrival in town; `Run::potion_t` timers run on game time and feed `Run::stats` last, so
 Swiftness multiplies the final speed. The belt sits bottom-left: icon, slot number, a charge bar
 (green when a use is ready, red when short) and a gold edge while the potion acts; hovering shows
-its tooltip. Potion drops with mods are the second half.
+its tooltip.
+
+**Reagents (second half, shipped as belt mods rather than potion items).** Bosses (35%) and
+champions (5%) drop an alchemical reagent, a big green wisp picked up like an orb. It puts a mod on
+one belt potion, replacing any it had: *Enduring* (lasts 50% longer), *Ample* (40% more charges),
+*Concentrated* (30% cheaper per use), or, on the Healing Potion only, *Seething* (30% of life at
+once instead of 40% over 3 s: the panic button). The potion takes the mod's name ("Seething
+Healing Potion"), the tooltip says what it does, and the mods are saved (`potmods`). Mods were
+chosen over separate potion items so the belt stays five fixed slots with no inventory juggling.
 
 ### 8.12 Loot Filter  **[shipped]** (`items::label_shown`)
 

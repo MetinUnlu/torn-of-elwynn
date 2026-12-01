@@ -223,6 +223,8 @@ pub(super) enum GemKind {
     Gold(u32),
     /// Local mod: a crafting orb, by [`super::forge::ORB_NAMES`] index.
     Orb(u8),
+    /// Local mod (VISION 8.11): an alchemical reagent; the seed picks the potion and its mod.
+    Reagent(u8),
 }
 
 #[derive(Component)]
@@ -243,6 +245,8 @@ fn look_for(kind: GemKind) -> (u32, f32) {
         GemKind::Gold(_) => (2614, 0.45),
         // A big purple wisp: an orb is worth the detour.
         GemKind::Orb(_) => (1307, 2.2),
+        // A big green wisp: alchemy for the potion belt.
+        GemKind::Reagent(_) => (1267, 2.2),
         // `BFD_WispSmallPurple.mdx`.
         GemKind::Xp(xp) if xp >= 20 => (1307, 1.0),
         // `BFD_WispSmallGreen.mdx`.
@@ -1200,6 +1204,11 @@ pub(super) fn drop_loot(
             let orb = rng.index(super::forge::ORB_NAMES.len()) as u8;
             spawn_gem(&mut commands, run.guid(), d.pos - Vec3::Z * 0.8, GemKind::Orb(orb));
         }
+        // Local mod (VISION 8.11): reagents from bosses (35%) and champions (5%).
+        if rng.f32() < if d.boss { 0.35 } else if d.champion { 0.05 } else { 0.0 } {
+            let seed = rng.index(256) as u8;
+            spawn_gem(&mut commands, run.guid(), d.pos + Vec3::Z * 1.2, GemKind::Reagent(seed));
+        }
         if d.boss || rng.f32() < 0.015 {
             let heal = GemKind::Heal(if d.boss { 1000.0 } else { 30.0 });
             spawn_gem(&mut commands, run.guid(), d.pos + Vec3::X * 0.8, heal);
@@ -1303,6 +1312,10 @@ pub(super) fn collect_gems(
                     run.orbs[o] += 1;
                     run.version += 1;
                     run.banner = Some((format!("{}! (use it at the forge)", super::forge::ORB_NAMES[o]), 3.0));
+                }
+                GemKind::Reagent(seed) => {
+                    let msg = super::potions::apply_reagent(&mut run, seed);
+                    run.banner = Some((msg, 3.5));
                 }
             }
             commands.entity(e).despawn();

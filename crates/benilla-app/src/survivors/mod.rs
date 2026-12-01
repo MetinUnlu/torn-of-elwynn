@@ -555,6 +555,8 @@ pub(super) struct Run {
     /// Local mod (VISION 8.11): potion belt charges, and seconds left on each potion's effect.
     pub potion_charges: [f32; 5],
     pub potion_t: [f32; 5],
+    /// Local mod (VISION 8.11): each belt potion's mod ([`potions::POTION_MODS`], 0 = none).
+    pub potion_mods: [u8; 5],
     /// Local mod (VISION 8.12): the loot filter mode ([`items::FILTER_NAMES`]), cycled with `L`.
     pub loot_filter: u8,
     /// Local mod (VISION 8.13): the atlas: best boss tier per map, zones visited (bit per map),
@@ -630,6 +632,7 @@ impl Default for Run {
             town_visits: 0,
             potion_charges: potions::full(),
             potion_t: [0.0; 5],
+            potion_mods: [0; 5],
             loot_filter: 0,
             zone_best: Vec::new(),
             zones_seen: 0,

@@ -2706,15 +2706,28 @@ pub(super) fn icon_tooltip(
         }
         TipFor::Potion(k) => super::potions::BELT.get(k).map(|p| {
             vec![
-                TipLine::new(p.name, Color::srgb(1.0, 0.82, 0.25))
-                    .header()
-                    .right(format!("Shift+{}", k + 1), Color::WHITE),
+                TipLine::new(
+                    super::potions::name_of(k, run.potion_mods[k]),
+                    Color::srgb(1.0, 0.82, 0.25),
+                )
+                .header()
+                .right(format!("Shift+{}", k + 1), Color::WHITE),
                 TipLine::new(p.summary, Color::srgb(0.12, 1.0, 0.0)),
                 TipLine::new(
-                    format!(
-                        "Charges {:.0} / {:.0}, {:.0} per use. Kills refill it; town fills it.",
-                        run.potion_charges[k], p.max, p.cost
-                    ),
+                    match run.potion_mods[k] {
+                        0 => "No mod yet: bosses and champions drop reagents".to_string(),
+                        m => format!("Mod: {}", super::potions::mod_blurb(m)),
+                    },
+                    Color::srgb(0.55, 0.85, 1.0),
+                ),
+                TipLine::new(
+                    {
+                        let (cost, max, _) = super::potions::numbers(k, run.potion_mods[k]);
+                        format!(
+                            "Charges {:.0} / {:.0}, {:.0} per use. Kills refill it; town fills it.",
+                            run.potion_charges[k], max, cost
+                        )
+                    },
                     TIP_GREY,
                 ),
             ]

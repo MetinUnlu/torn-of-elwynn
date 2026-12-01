@@ -42,12 +42,14 @@ a fresh character can only travel to Elwynn (and its own start zone) until Elwyn
   damage and roster now scale with the tier instead of minutes played (`enemies::map_clock`).
 - **Corrupted maps**: a toggle on the device adds one modifier for +30% magic find. VISION 8.19.
 - Loot filter mode and the return point are saved.
+- **Map completion**: summary banner and a first-clear bonus. VISION 8.20.
+- **Potion reagents**: bosses/champions drop reagents that mod a belt potion (Enduring, Ample,
+  Concentrated, Seething). VISION 8.11.
 - First things to playtest: travel to Westfall through the device and back with `T`; a boss fight
   (are the fire pools and the charge fair?); opening a strongbox.
 
 ## Still to do (designed, not built)
 
-- **Potion drops with mods** (VISION 8.11): Seething, Bubbling, of Staunching, of Heat.
 - **Save the loot filter mode and the return point** across sessions.
 - **Balance pass** after density, tiers and the bigger tree: monsters were already too weak for a
   geared hero (AGENTS item 29).

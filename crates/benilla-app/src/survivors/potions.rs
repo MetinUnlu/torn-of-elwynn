@@ -84,6 +84,60 @@ const KEYS: [KeyCode; 5] = [
     KeyCode::Digit5,
 ];
 
+/// Local mod (VISION 8.11, second half): the mods a reagent can put on a belt potion, by
+/// `Run::potion_mods` value (0 = none). Seething fits the Healing Potion only.
+pub(super) const POTION_MODS: [&str; 5] = ["", "Enduring", "Ample", "Concentrated", "Seething"];
+
+/// `(cost, max charges, seconds)` of potion `k` with mod `m`.
+pub(super) fn numbers(k: usize, m: u8) -> (f32, f32, f32) {
+    let p = &BELT[k.min(BELT.len() - 1)];
+    match m {
+        1 => (p.cost, p.max, p.secs * 1.5),
+        2 => (p.cost, p.max * 1.4, p.secs),
+        3 => (p.cost * 0.7, p.max, p.secs),
+        _ => (p.cost, p.max, p.secs),
+    }
+}
+
+/// What a mod does, for tooltips and banners.
+pub(super) fn mod_blurb(m: u8) -> &'static str {
+    match m {
+        1 => "lasts 50% longer",
+        2 => "holds 40% more charges",
+        3 => "costs 30% fewer charges",
+        4 => "heals 30% of life at once instead of over time",
+        _ => "",
+    }
+}
+
+/// The potion's name with its mod: "Enduring Healing Potion".
+pub(super) fn name_of(k: usize, m: u8) -> String {
+    let base = BELT[k.min(BELT.len() - 1)].name;
+    match POTION_MODS.get(usize::from(m)).copied().unwrap_or("") {
+        "" => base.to_string(),
+        pre => format!("{pre} {base}"),
+    }
+}
+
+/// A reagent puts a mod on one belt potion (replacing any it had). `seed` was rolled at the drop.
+pub(super) fn apply_reagent(run: &mut Run, seed: u8) -> String {
+    let k = usize::from(seed) % BELT.len();
+    let options: &[u8] = if BELT[k].kind == PotionKind::Healing { &[1, 2, 3, 4] } else { &[1, 2, 3] };
+    let m = options[usize::from(seed / 5) % options.len()];
+    run.potion_mods[k] = m;
+    let max = numbers(k, m).1;
+    run.potion_charges[k] = run.potion_charges[k].min(max);
+    run.version += 1;
+    let name = name_of(k, m);
+    let article = if name.starts_with(['A', 'E']) { "an" } else { "a" };
+    format!("Alchemy! Your belt now holds {article} {name}: {}.", mod_blurb(m))
+}
+
+/// Full charges for a belt with these mods.
+pub(super) fn full_for(mods: &[u8; 5]) -> [f32; 5] {
+    std::array::from_fn(|k| numbers(k, mods[k]).1)
+}
+
 /// Full charges: a fresh character and every arrival in town.
 pub(super) fn full() -> [f32; 5] {
     BELT.map(|p| p.max)
@@ -98,23 +152,32 @@ pub(super) fn on_kill(run: &mut Run, boss: bool, champion: bool) {
     } else {
         1.0
     };
-    for (c, p) in run.potion_charges.iter_mut().zip(BELT.iter()) {
-        *c = (*c + gain).min(p.max);
+    let full = full_for(&run.potion_mods);
+    for (c, max) in run.potion_charges.iter_mut().zip(full) {
+        *c = (*c + gain).min(max);
     }
 }
 
 /// Drink potion `k` if it has the charges; returns whether it was drunk.
 pub(super) fn drink(run: &mut Run, k: usize) -> bool {
     let Some(p) = BELT.get(k) else { return false };
-    if run.potion_charges[k] < p.cost {
+    let m = run.potion_mods[k];
+    let (cost, _, secs) = numbers(k, m);
+    if run.potion_charges[k] < cost {
         return false;
     }
-    run.potion_charges[k] -= p.cost;
-    run.potion_t[k] = p.secs;
+    run.potion_charges[k] -= cost;
+    run.potion_t[k] = secs;
     if p.kind == PotionKind::Healing {
         let max = run.stats().max_hp;
-        run.heal_rate = max * 0.40 / p.secs;
-        run.heal_t = p.secs;
+        if m == 4 {
+            // Seething: a gulp that lands at once, for less.
+            run.hp = (run.hp + max * 0.30).min(max);
+            run.potion_t[k] = 0.5;
+        } else {
+            run.heal_rate = max * 0.40 / secs;
+            run.heal_t = secs;
+        }
     }
     run.version += 1;
     true
@@ -156,8 +219,9 @@ pub(super) fn use_potions(
     for t in &mut run.potion_t {
         *t = (*t - dt).max(0.0);
     }
-    if matches!(run.area, AreaMode::Town) && run.potion_charges != full() {
-        run.potion_charges = full();
+    let full = full_for(&run.potion_mods);
+    if matches!(run.area, AreaMode::Town) && run.potion_charges != full {
+        run.potion_charges = full;
     }
     if *phase.get() != Phase::Playing || run.dead_t.is_some() {
         return;
@@ -289,10 +353,10 @@ pub(super) fn refresh_belt(
         return;
     }
     for (BeltFill(k), mut node, mut bg) in &mut fills {
-        let p = &BELT[*k];
+        let (cost, max, _) = numbers(*k, run.potion_mods[*k]);
         let c = run.potion_charges[*k];
-        node.width = Val::Percent((c / p.max * 100.0).clamp(0.0, 100.0));
-        let want = if c >= p.cost {
+        node.width = Val::Percent((c / max * 100.0).clamp(0.0, 100.0));
+        let want = if c >= cost {
             Color::srgb(0.3, 0.85, 0.3)
         } else {
             Color::srgb(0.85, 0.2, 0.2)
@@ -334,5 +398,33 @@ mod tests {
         let base = run.stats().speed;
         run.potion_t[4] = 1.0;
         assert!(run.stats().speed > base * 1.29, "Swiftness feeds the stats");
+    }
+}
+
+#[cfg(test)]
+mod reagent_tests {
+    use super::*;
+
+    #[test]
+    fn reagents_mod_the_belt() {
+        let mut run = Run::default();
+        for seed in 0..=255u8 {
+            let mut r = Run::default();
+            apply_reagent(&mut r, seed);
+            let k = usize::from(seed) % BELT.len();
+            let m = r.potion_mods[k];
+            assert!((1..=4).contains(&m));
+            assert!(m != 4 || BELT[k].kind == PotionKind::Healing, "Seething is for healing only");
+        }
+        // Ample raises the cap; Concentrated lowers the cost; Seething heals at once.
+        run.potion_mods[1] = 2;
+        assert!(full_for(&run.potion_mods)[1] > BELT[1].max);
+        assert!(numbers(2, 3).0 < BELT[2].cost);
+        run.potion_mods[0] = 4;
+        run.potion_charges = full_for(&run.potion_mods);
+        run.hp = 1.0;
+        assert!(drink(&mut run, 0));
+        assert!(run.hp > 1.0 && run.heal_t <= 0.0);
+        assert_eq!(name_of(0, 4), "Seething Healing Potion");
     }
 }

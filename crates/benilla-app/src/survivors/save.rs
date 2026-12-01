@@ -164,6 +164,10 @@ fn encode(run: &Run, stash: &super::town::Stash) -> String {
         // Local mod: the loot filter mode.
         format!("filter\t{}", run.loot_filter),
         format!(
+            "potmods\t{}",
+            run.potion_mods.iter().map(|m| m.to_string()).collect::<Vec<_>>().join("\t")
+        ),
+        format!(
             "atlas\t{}",
             run.zone_best.iter().map(|t| t.to_string()).collect::<Vec<_>>().join("\t")
         ),
@@ -235,6 +239,11 @@ fn decode_into(text: &str, run: &mut Run, stash: &mut super::town::Stash) -> boo
                 }
             }
             "filter" => run.loot_filter = (num(rest).unwrap_or(0) as u8).min(2),
+            "potmods" => {
+                for (i, w) in rest.split('\t').take(5).enumerate() {
+                    run.potion_mods[i] = w.parse::<u8>().unwrap_or(0).min(4);
+                }
+            }
             "return" => {
                 let w: Vec<f32> = rest.split('\t').filter_map(|x| x.parse().ok()).collect();
                 if let [stage, x, y, z] = w[..] {
@@ -383,6 +392,7 @@ mod tests {
         stash.slots[2] = Some(roll_gear_for_level(&mut rng, 3, Slot::Feet, 0, Rarity::Rare));
 
         run.loot_filter = 2;
+        run.potion_mods = [4, 0, 2, 0, 3];
         run.return_stage = 11;
         run.return_point = Some(Vec3::new(1.5, 2.0, -3.25));
         let text = encode(&run, &stash);
@@ -393,6 +403,7 @@ mod tests {
         assert_eq!(back.tree, run.tree);
         assert_eq!(back.orbs, [2, 0, 5]);
         assert_eq!(back.loot_filter, 2);
+        assert_eq!(back.potion_mods, [4, 0, 2, 0, 3]);
         assert_eq!((back.return_stage, back.return_point), (11, Some(Vec3::new(1.5, 2.0, -3.25))));
         assert_eq!(back.skill_xp.get(data::ABILITIES[0].key), Some(&77.5));
         let (a, b) = (run.inv.gear[0].as_ref().unwrap(), back.inv.gear[0].as_ref().unwrap());

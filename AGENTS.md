@@ -323,6 +323,10 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     Recall/death/exit outside Elwynn load Goldshire (`Run::go_home`); other zones have no town.
     The per-zone `town_style real` lines in Westfall/Duskwood layouts are now unused.
 
+54. **Map scaling** (`items::drop_ilvl`, `enemies::map_clock`, `enemies::map_effect`): drops gain +2 item
+    levels per tier (bosses +3); the old minutes-played scaling now follows the tier; corrupted maps
+    (device toggle) add a modifier for +30% magic find.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.
@@ -337,7 +341,7 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
   wiggles free. Stranglethorn's road was retraced at 2x zoom (the first trace ran 10-60 yd east of
   the real road) and ferns and fallen roots within 16 yd of it are hidden (`hide ... fern|root`), which
   removed the fern-and-log pockets that trapped the hero. Use the same trick on other jungle roads.
-- The 15-minute victory timer (`data::VICTORY_SECS`) is still on.
+- `data::VICTORY_SECS` no longer times anything: `enemies::map_clock` maps tiers 1-18 onto its curves.
 
 ## Next steps
 

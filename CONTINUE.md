@@ -38,6 +38,10 @@ a fresh character can only travel to Elwynn (and its own start zone) until Elwyn
   six zones as maps (tiers 1-6), repeated as Nightmare (7-12) and Hell (13-18). VISION 8.18.
 - **Road events**: shrines, Rampage streaks, strongboxes, and boss pools / charge / enrage. VISION
   8.14-8.17.
+- **Loot and difficulty follow the map**: item level +2 per tier (bosses +3); monster health,
+  damage and roster now scale with the tier instead of minutes played (`enemies::map_clock`).
+- **Corrupted maps**: a toggle on the device adds one modifier for +30% magic find. VISION 8.19.
+- Loot filter mode and the return point are saved.
 - First things to playtest: travel to Westfall through the device and back with `T`; a boss fight
   (are the fire pools and the charge fair?); opening a strongbox.
 

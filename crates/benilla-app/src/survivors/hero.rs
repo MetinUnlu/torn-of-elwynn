@@ -689,6 +689,27 @@ pub(super) fn place_camera(
 
 /// Damage the hero takes from one blow, after immunity, armour and the shield; returns what got
 /// through.
+/// Local mod (VISION 8.24): [`hurt_hero`] that remembers who struck and how, for the death recap.
+pub(super) fn hurt_hero_by(run: &mut Run, raw: f32, who: &'static str, how: &'static str) -> f32 {
+    let taken = hurt_hero(run, raw);
+    if taken > 0.0 {
+        run.last_hit = Some((who, how, taken));
+    }
+    taken
+}
+
+/// Local mod (VISION 8.24): the death screen's line about the killing blow.
+pub(super) fn death_recap(run: &Run) -> Option<String> {
+    let (who, how, dmg) = run.last_hit?;
+    let tip = match how {
+        "slam" => "Step out of the circle while a boss winds up.",
+        "charge" => "Sidestep while the boss lowers its head.",
+        "fire" => "Keep moving when the fire starts falling.",
+        _ => "Kite, drink a potion (Shift+1), or recall with T.",
+    };
+    Some(format!("Killed by {who}'s {how} ({dmg:.0} damage). {tip}"))
+}
+
 pub(super) fn hurt_hero(run: &mut Run, raw: f32) -> f32 {
     if run.god_mode || run.immune_t > 0.0 || run.dead_t.is_some() {
         return 0.0;
@@ -1006,5 +1027,19 @@ mod tests {
             canopy_pulled < 10.0,
             "camera must pull under overhead canopy, got {canopy_pulled}"
         );
+    }
+}
+
+#[cfg(test)]
+mod recap_tests {
+    use super::*;
+
+    #[test]
+    fn the_death_screen_names_the_killer() {
+        let mut run = Run::default();
+        assert!(death_recap(&run).is_none());
+        hurt_hero_by(&mut run, 500.0, "Hogger", "slam");
+        let line = death_recap(&run).expect("a recap");
+        assert!(line.contains("Hogger's slam") && line.contains("Step out"), "{line}");
     }
 }

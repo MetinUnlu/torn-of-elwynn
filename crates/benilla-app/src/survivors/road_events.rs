@@ -407,7 +407,7 @@ pub(super) fn burning_ground(
             pool.tick = 0.5;
             if hpos.is_some_and(|h| flat(h - tf.translation).length() <= POOL_RADIUS) {
                 // One boss hit per second while standing in it.
-                super::hero::hurt_hero(&mut run, pool.damage * 0.5);
+                super::hero::hurt_hero_by(&mut run, pool.damage * 0.5, "the boss", "fire");
             }
         }
         if pool.left <= 0.0 {

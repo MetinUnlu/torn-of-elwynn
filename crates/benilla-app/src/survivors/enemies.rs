@@ -1019,7 +1019,7 @@ pub(super) fn move_enemies(
             speed = e.speed * 3.0;
             if contact {
                 e.charging = 0.0;
-                let taken = hero::hurt_hero(&mut run, e.damage * 2.0);
+                let taken = hero::hurt_hero_by(&mut run, e.damage * 2.0, e.def.name, "charge");
                 if taken > 0.0 {
                     fx.number(hero_e, taken, true, COLOR_HURT);
                 }
@@ -1065,7 +1065,7 @@ pub(super) fn move_enemies(
         {
             e.attack_cd = if e.boss { 1.0 } else { 1.3 };
             let raw = e.damage * e.weaken;
-            let taken = hero::hurt_hero(&mut run, raw);
+            let taken = hero::hurt_hero_by(&mut run, raw, e.def.name, "attack");
             fx.swing(ent, hero_e, taken);
             if taken > 0.0 {
                 fx.number(hero_e, taken, false, COLOR_HURT);
@@ -1094,7 +1094,7 @@ pub(super) fn move_enemies(
                         if dist <= SLAM_RADIUS + HERO_RADIUS { ", hit" } else { ", dodged" }
                     );
                     if dist <= SLAM_RADIUS + HERO_RADIUS {
-                        let taken = hero::hurt_hero(&mut run, e.damage * SLAM_MULT);
+                        let taken = hero::hurt_hero_by(&mut run, e.damage * SLAM_MULT, e.def.name, "slam");
                         if taken > 0.0 {
                             fx.impact(hero_e, SLAM_SPELL);
                             fx.number(hero_e, taken, true, COLOR_HURT);

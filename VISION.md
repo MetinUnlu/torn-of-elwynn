@@ -765,3 +765,10 @@ a see-through card at the left of the screen with every key, grouped (move and l
 and town, screens). It does not pause, so a new player (the owner's brother) can keep it open
 while learning; the town's welcome banner points to it. A unit test keeps the card in step with
 the new keys.
+
+### 8.24 Death Recap  **[shipped]** (`hero::death_recap`)
+
+A death should teach. The hero remembers the last blow (who, which move, how hard:
+`Run::last_hit`, set by attacks, slams, charges and the boss's fire), and the death screen's line
+reads "Killed by Hogger's slam (329 damage). Step out of the circle while a boss winds up.": one
+tip per move (slam, charge, fire, plain attacks).

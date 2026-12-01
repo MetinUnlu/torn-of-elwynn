@@ -584,6 +584,8 @@ pub(super) struct Run {
     /// Local mod (VISION 8.20): the run clock and kill count when the current map began.
     pub map_started: f32,
     pub map_kills: u32,
+    /// Local mod (VISION 8.24): the last blow the hero took: who, how, and how hard.
+    pub last_hit: Option<(&'static str, &'static str, f32)>,
 }
 
 impl Default for Run {
@@ -650,6 +652,7 @@ impl Default for Run {
             corruption: None,
             map_started: 0.0,
             map_kills: 0,
+            last_hit: None,
             road_boss_slain: false,
         }
     }

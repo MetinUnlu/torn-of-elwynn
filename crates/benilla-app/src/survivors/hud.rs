@@ -1566,12 +1566,16 @@ pub(super) fn refresh_hud(
     if let Ok(mut t) = texts.p4().single_mut() {
         **t = title;
     }
-    let summary = format!(
-        "{} {} in {}   —   press Enter to play again",
-        crate::char_select::race_name(run.race),
-        run.class.name,
-        selection.map_def().name,
-    );
+    // Local mod (VISION 8.24): a death names its killer and how to avoid it next time.
+    let summary = match (run.won, super::hero::death_recap(&run)) {
+        (false, Some(recap)) => recap,
+        _ => format!(
+            "{} {} in {}   —   press Enter to play again",
+            crate::char_select::race_name(run.race),
+            run.class.name,
+            selection.map_def().name,
+        ),
+    };
     if let Ok(mut t) = texts.p5().single_mut() {
         if **t != summary {
             **t = summary;

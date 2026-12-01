@@ -1601,7 +1601,7 @@ pub(super) fn drop_items(
     mut rng: ResMut<Rng>,
     mut run: ResMut<Run>,
 ) {
-    let ilvl = (run.level as i32 + run.monster_level_offset).max(1) as u32;
+    let ilvl = drop_ilvl(run.level, run.tier, run.monster_level_offset, false);
     // Local mod: a tier's map modifiers add magic find on top of the hero's.
     let mf = run.stats().magic_find + super::enemies::tier_effect(run.tier).4;
     for d in drops.read() {
@@ -1609,6 +1609,8 @@ pub(super) fn drop_items(
         let mf = if d.champion { mf + 0.5 } else { mf };
         let gear_chance = GEAR_CHANCE * (1.0 + mf * 0.5) * if d.champion { 4.0 } else { 1.0 };
         if d.boss || rng.f32() < gear_chance {
+            // Bosses drop three item levels above the map.
+            let ilvl = if d.boss { ilvl + 3 } else { ilvl };
             let unique = if d.boss { UNIQUE_CHANCE_BOSS } else { UNIQUE_CHANCE } * (1.0 + mf);
             let item = if rng.f32() < unique {
                 roll_unique(&mut rng, ilvl)
@@ -1647,6 +1649,14 @@ pub(super) fn drop_items(
             }
         }
     }
+}
+
+/// Local mod (VISION 8.18): the item level of a drop: the hero's level plus two per map tier
+/// above the first, so harder maps drop better items (Hell's tiers 13-18 reach the T1 affixes
+/// from item level 36); bosses add three on top (applied at the drop).
+pub(super) fn drop_ilvl(hero_level: u32, tier: u32, monster_offset: i32, boss: bool) -> u32 {
+    let base = hero_level as i32 + 2 * tier.saturating_sub(1) as i32 + monster_offset;
+    (base.max(1) as u32) + if boss { 3 } else { 0 }
 }
 
 pub(super) fn spawn_ground(commands: &mut Commands, serial: u64, pos: Vec3, item: Item) {
@@ -1960,5 +1970,19 @@ mod base_tests {
         uniq.sort_by_key(|s| format!("{s:?}"));
         uniq.dedup();
         assert_eq!(uniq.len(), w.len());
+    }
+}
+
+#[cfg(test)]
+mod ilvl_tests {
+    use super::*;
+
+    #[test]
+    fn harder_maps_drop_better_items() {
+        assert_eq!(drop_ilvl(10, 1, 0, false), 10);
+        assert_eq!(drop_ilvl(10, 7, 0, false), 22, "Nightmare Elwynn: +12");
+        assert!(drop_ilvl(20, 18, 0, true) >= 36, "Hell bosses reach T1 affixes");
+        assert_eq!(drop_ilvl(1, 1, -5, false), 1, "never below 1");
+        assert_eq!(best_tier(drop_ilvl(5, 18, 0, false)), 1);
     }
 }

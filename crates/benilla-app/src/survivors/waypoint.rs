@@ -286,9 +286,14 @@ pub(super) fn build_waypoints(
                 } else {
                     format!("locked: clear Tier {} first", tier - 1)
                 };
+                let mods: Vec<&str> = super::enemies::tier_mods(tier)
+                    .into_iter()
+                    .map(|m| super::enemies::TIER_MODS[m].0)
+                    .collect();
+                let mods = if mods.is_empty() { "no modifiers".to_string() } else { mods.join(", ") };
                 let sub = format!(
-                    "{}  -  Tier {tier}  -  stars {}/3  -  {status}",
-                    data::MAPS[i].zone,
+                    "Tier {tier} ({mods})  -  item level +{}  -  stars {}/3  -  {status}",
+                    2 * (tier - 1),
                     stars(&run, i)
                 );
                 let title = format!("{}. {}", k + 1, data::MAPS[i].name);
@@ -420,10 +425,17 @@ pub(super) fn waypoint_clicks(
             let Some(back) = run.return_point else { return };
             let target = run.return_stage.min(data::MAPS.len() - 1);
             run.area = AreaMode::Road { tier: run.tier };
-            if target == stage && run.road_seeded {
-                // Same zone, road still standing: the portal takes the hero straight there.
+            if target == stage {
+                // Same zone: the portal takes the hero straight there (with the road as it
+                // stands, or planned afresh after a restart).
                 let Ok((mut tf, mut hm)) = hero_q.single_mut() else { return };
-                super::town::enter_road(&mut run, stage, &layouts, &mut tf, &mut hm, &world, &collision);
+                if run.road_seeded {
+                    super::town::enter_road(&mut run, stage, &layouts, &mut tf, &mut hm, &world, &collision);
+                } else {
+                    run.return_point = None;
+                    super::town::teleport_hero(&mut tf, &mut hm, back, &world, &collision);
+                    run.banner = Some(("Back where you left the road.".into(), 3.0));
+                }
             } else {
                 // Another zone: load it and land on the spot; its road is planned afresh.
                 clear_road(&mut commands, &mut run, &mut spawner, &road);

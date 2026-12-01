@@ -672,3 +672,8 @@ little towns. This replaces §8.4's per-zone towns and §8.5's waypoint list.
 `waypoint::go_home` turns into a clean road and `Selection::stage = hub`. `drive_hero`, on a
 zone load, lands the hero in town, at the road start, or on `Run::pending_return`. A new run always
 starts in Goldshire. A unit test checks map tiers, unlock order, cycle unlocks and stars.
+
+**Loot follows the map.** A drop's item level is the hero's level plus two per tier above the first
+(`items::drop_ilvl`), bosses three more: a Nightmare map drops items 12-22 levels above the hero,
+Hell 24-34, so the T1 affixes (item level 36) are Hell's prize. The device shows each map's
+modifiers and its item-level bonus.

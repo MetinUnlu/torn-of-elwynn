@@ -2,6 +2,7 @@
 # Traced on the stitched minimap (minimap_stitch example), WoW world coordinates.
 town_center -10533.3 975.0 41.6
 # Local mod (VISION 8.4): the real Sentinel Hill; only the services, no camp.
+# (VISION 8.18: only Goldshire is a town now; this zone's town lines are unused.)
 town_style real
 clear_radius -10533.3 975.0 12.0
 

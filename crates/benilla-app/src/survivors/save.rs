@@ -161,11 +161,17 @@ fn encode(run: &Run, stash: &super::town::Stash) -> String {
         // Local mod (VISION 8.13): the atlas.
         format!("seen\t{}\t{}", run.zones_seen, run.stars_claimed),
         format!("mastery\t{}\t{}\t{}", run.masteries[0], run.masteries[1], run.masteries[2]),
+        // Local mod: the loot filter mode.
+        format!("filter\t{}", run.loot_filter),
         format!(
             "atlas\t{}",
             run.zone_best.iter().map(|t| t.to_string()).collect::<Vec<_>>().join("\t")
         ),
     ];
+    // Local mod: the spot to return to (zone and position), if any.
+    if let Some(p) = run.return_point {
+        out.push(format!("return\t{}\t{}\t{}\t{}", run.return_stage, p.x, p.y, p.z));
+    }
     for (i, it) in run.inv.gear.iter().enumerate() {
         if let Some(it) = it {
             out.push(format!("gear\t{i}\t{}", encode_item(it)));
@@ -226,6 +232,14 @@ fn decode_into(text: &str, run: &mut Run, stash: &mut super::town::Stash) -> boo
                     {
                         run.skill_xp.insert(def.key, xp);
                     }
+                }
+            }
+            "filter" => run.loot_filter = (num(rest).unwrap_or(0) as u8).min(2),
+            "return" => {
+                let w: Vec<f32> = rest.split('\t').filter_map(|x| x.parse().ok()).collect();
+                if let [stage, x, y, z] = w[..] {
+                    run.return_stage = stage as usize;
+                    run.return_point = Some(Vec3::new(x, y, z));
                 }
             }
             "mastery" => {
@@ -368,6 +382,9 @@ mod tests {
         let mut stash = super::super::town::Stash::default();
         stash.slots[2] = Some(roll_gear_for_level(&mut rng, 3, Slot::Feet, 0, Rarity::Rare));
 
+        run.loot_filter = 2;
+        run.return_stage = 11;
+        run.return_point = Some(Vec3::new(1.5, 2.0, -3.25));
         let text = encode(&run, &stash);
         let mut back = Run::default();
         let mut back_stash = super::super::town::Stash::default();
@@ -375,6 +392,8 @@ mod tests {
         assert_eq!((back.level, back.gold, back.points, back.tier), (17, 1234, 3, 4));
         assert_eq!(back.tree, run.tree);
         assert_eq!(back.orbs, [2, 0, 5]);
+        assert_eq!(back.loot_filter, 2);
+        assert_eq!((back.return_stage, back.return_point), (11, Some(Vec3::new(1.5, 2.0, -3.25))));
         assert_eq!(back.skill_xp.get(data::ABILITIES[0].key), Some(&77.5));
         let (a, b) = (run.inv.gear[0].as_ref().unwrap(), back.inv.gear[0].as_ref().unwrap());
         assert_eq!((a.name.as_str(), a.rarity, a.mods.len()), (b.name.as_str(), b.rarity, b.mods.len()));

@@ -23,6 +23,7 @@ mod menu;
 mod minimap;
 mod mobility;
 mod potions;
+mod road_events;
 mod save;
 mod sheet;
 mod town;
@@ -184,6 +185,20 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(OnEnter(Phase::Waypoint), pause)
             .add_systems(OnEnter(Phase::WorldMap), pause)
             .add_systems(Startup, potions::setup_belt.after(hud::setup_hud))
+            .init_resource::<road_events::RoadEvents>()
+            .init_resource::<road_events::PoolRequests>()
+            .add_systems(
+                Update,
+                (
+                    road_events::road_events,
+                    road_events::burning_ground,
+                    road_events::tick_streak_and_shrines,
+                    road_events::events_hud,
+                )
+                    .chain()
+                    .after(WorldStage::Input)
+                    .run_if(|l: Res<crate::loading_screen::LoadingScreen>| !l.covering()),
+            )
             .add_systems(
                 Update,
                 (potions::use_potions, potions::refresh_belt)
@@ -547,6 +562,11 @@ pub(super) struct Run {
     pub stars_claimed: u32,
     /// Local mod (VISION 8.10): each wing's mastery choice (0-2).
     pub masteries: [u8; 3],
+    /// Local mod (VISION 8.14-8.15): seconds left on the Fury, Haste, Titans and Fortune shrine
+    /// buffs, and the Rampage streak (kills, seconds left to extend it).
+    pub shrine_t: [f32; 4],
+    pub streak: u32,
+    pub streak_t: f32,
 }
 
 impl Default for Run {
@@ -603,6 +623,9 @@ impl Default for Run {
             zones_seen: 0,
             stars_claimed: 0,
             masteries: [0; 3],
+            shrine_t: [0.0; 4],
+            streak: 0,
+            streak_t: 0.0,
             road_boss_slain: false,
         }
     }
@@ -701,6 +724,8 @@ impl Run {
         s.nature_amp += elem;
         // Local mod (VISION 8.13): +1% magic find per atlas star.
         s.magic_find += 0.01 * waypoint::total_stars(self) as f32;
+        // Local mod (VISION 8.14-8.15): shrine buffs and a big Rampage.
+        road_events::apply(&mut s, self);
         // Local mod (VISION 8.11): active potions last, so their multipliers see everything.
         potions::apply(&mut s, &self.potion_t);
         s

@@ -35,6 +35,8 @@ const BOSS: [u8; 3] = [255, 120, 20];
 const HERO: [u8; 3] = [255, 255, 255];
 const PORTAL: [u8; 3] = [120, 200, 255];
 const NOTE: [u8; 3] = [60, 255, 220];
+const SHRINE: [u8; 3] = [255, 230, 90];
+const STRONGBOX: [u8; 3] = [190, 120, 50];
 
 #[derive(Component)]
 pub(super) struct WorldMapRoot;
@@ -305,7 +307,13 @@ pub(super) fn update_world_map(
     mut commands: Commands,
     phase: Res<State<Phase>>,
     time: Res<Time<Real>>,
-    (run, selection, layouts, spawner): (Res<Run>, Res<Selection>, Res<ZoneLayouts>, Res<Spawner>),
+    (run, selection, layouts, spawner, events): (
+        Res<Run>,
+        Res<Selection>,
+        Res<ZoneLayouts>,
+        Res<Spawner>,
+        Res<super::road_events::RoadEvents>,
+    ),
     mut map: ResMut<WorldMap>,
     font: Option<Res<HudFont>>,
     (mouse, mut wheel, windows): (
@@ -397,6 +405,8 @@ pub(super) fn update_world_map(
                         ("Return point", PORTAL),
                         ("You", HERO),
                         ("Your route notes", NOTE),
+                        ("Shrine", SHRINE),
+                        ("Strongbox", STRONGBOX),
                     ] {
                         t.spawn(hud::text_bundle(
                             f,
@@ -436,6 +446,15 @@ pub(super) fn update_world_map(
     if !run.road_boss_slain {
         disc(&mut buf, pw, ph, map.to_px(boss), 10.0, [0, 0, 0]);
         disc(&mut buf, pw, ph, map.to_px(boss), 8.0, BOSS);
+    }
+    // Local mod (VISION 8.14, 8.16): shrines not yet taken, strongboxes not yet opened.
+    for s in events.shrines.iter().filter(|s| !s.used) {
+        disc(&mut buf, pw, ph, map.to_px(s.pos), 5.0, [0, 0, 0]);
+        disc(&mut buf, pw, ph, map.to_px(s.pos), 3.5, SHRINE);
+    }
+    for b in events.boxes.iter().filter(|b| b.state != super::road_events::BoxState::Done) {
+        disc(&mut buf, pw, ph, map.to_px(b.pos), 5.0, [0, 0, 0]);
+        disc(&mut buf, pw, ph, map.to_px(b.pos), 3.5, STRONGBOX);
     }
     // Local mod: the owner's proposed route, as a line through the points in order.
     for w in map.notes.windows(2) {

@@ -990,6 +990,8 @@ fn affix_count(rarity: Rarity) -> (usize, usize) {
 /// Local mod (VISION 8.8): the implicit, then up to three prefixes and three suffixes with tiers
 /// gated by item level (prefixes first, then suffixes), then the specials. Epic guarantees one
 /// affix at the best two tiers the item level allows.
+// Local mod: production code rolls through `roll_affixes_with` (the base's implicit); tests keep this.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn roll_affixes(
     rng: &mut Rng,
     ilvl: u32,

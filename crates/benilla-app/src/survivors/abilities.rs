@@ -898,6 +898,7 @@ pub(super) fn apply_hits(
             run.kills += 1;
             run.trigger_events |= super::gems::Trigger::Kill.bit();
             super::potions::on_kill(run, en.boss, en.champion > 0);
+            super::road_events::on_kill(run);
             if en.boss && !en.area_boss {
                 run.banner = Some((format!("{} slain!", en.def.name), 2.5));
             }

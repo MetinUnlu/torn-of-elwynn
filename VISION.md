@@ -568,3 +568,78 @@ banner); `Run::stats` adds +1% magic find per star. The waypoint screen shows ev
 tier and stars, and an atlas line with the total. Locked zones appear dimmed with the reason
 ("Locked: slay Westfall's Tier 2 boss"); clicking one repeats it. A zone you have visited stays
 open, and zones off the path are always open. A unit test walks the unlock chain.
+
+### 8.14 Shrines on the Road  **[shipped]** (`road_events.rs`)
+
+**Why.** Diablo II and PoE scatter shrines along the way: a moment of "yes!" that turns the next
+fight into a power trip. They also reward exploring the road's edges and give the density (§8.3)
+something to be spent on.
+
+**Rules.** One shrine roughly every 140 yd of road (never inside a breather), placed at the road's
+edge. Walking within 2.5 yd takes it (no key: shrines must never interrupt a fight); it then goes
+dark for the rest of the run. One buff at a time per shrine type; a new shrine of the same type
+refreshes, a different type stacks.
+
+| Shrine (WoW art) | Buff | Duration | Feel |
+|---|---|---|---|
+| **Shrine of Fury** | +40% damage | 20 s | the classic power spike |
+| **Shrine of Haste** | +30% cast speed, +20% move speed | 20 s | zoom through a blob |
+| **Shrine of the Titans** | +60% area of effect | 20 s | everything explodes |
+| **Shrine of Fortune** | +100% magic find, +100% gold | 30 s | slow down and loot |
+| **Shrine of Renewal** | full heal, potions refilled | instant | the panic button on the road |
+
+A banner names it ("Shrine of Fury: +40% damage for 20 s"), the HUD shows the remaining seconds
+under the hotbar, and the shrine's glow goes out. On the `M` map shrines are small gold diamonds.
+
+### 8.15 Rampage (kill streaks)  **[shipped]** (`road_events.rs`)
+
+**Why.** Diablo III's *Massacre* bonus: a counter that rewards keeping the momentum up through
+dense packs. It is the reason density feels good.
+
+**Rules.** Each kill within 3 s of the last extends the streak; the counter shows centre-top
+("Rampage x27"). When the streak breaks (3 s without a kill) the hero gets bonus XP:
+`streak^1.3 x 2` XP for streaks of 10+ and a banner by size: *Rampage* (10+), *Slaughter* (25+),
+*Massacre* (50+), *Annihilation* (100+). While the streak is 25+ the hero moves 10% faster: the
+road pulls you forward.
+
+### 8.16 Strongboxes  **[shipped]** (`road_events.rs`)
+
+**Why.** PoE's strongboxes: a risk-reward event on the road. You see the chest, you know opening it
+means a fight, you choose when.
+
+**Rules.** One strongbox per ~250 yd of road (WoW `TreasureChest01` art), interacted with `E`. Opening
+it summons two waves of monsters around it (6 then 8, one champion each, 2 s apart) and, once both
+waves are dead, the box spills its loot: three items at +1 rarity step, one guaranteed Rare, and
+a 20% chance of a crafting orb. The waves are tier-scaled like the road. If the hero walks 40 yd
+away the event fails and the box stays closed (try again later).
+
+### 8.17 Boss Mechanics 2.0  **[shipped]** (`enemies.rs`, `road_events.rs`)
+
+**Why.** Every boss today winds up the same Thunder Clap. A fight is a pattern to learn; three
+patterns per boss make the end of the road memorable.
+
+**Rules.** The road's area boss rotates through three moves (elite leaders use the first two):
+1. **Thunder Clap** (existing): 1.1 s wind-up, 7 yd circle, 2.5x damage. Step out.
+2. **Shadow Pools**: every 12 s the boss marks three spots near the hero (a dark disc grows for
+   1.5 s), each then hurts for 1.5x damage per second for 5 s while the hero stands in it. Keep
+   moving.
+3. **Charge**: the boss lowers its head (0.8 s, a banner), then rushes to where the hero stood
+   at 3x speed, hitting for 2x on contact. Sidestep.
+Below 30% life the boss **enrages**: +30% speed, moves come 30% faster, banner "<name> enrages!".
+
+**As built (8.14-8.17).** `road_events.rs` plans shrines and strongboxes from the road's groups when
+a tier is seeded: every 11th group hosts a shrine (the five kinds in turn), every 19th a strongbox,
+set a few yards aside on dry open ground and streamed in within 85 yd. The shrine is a small
+arcane portal (the Map Portal art at 7% scale); walking within 2.5 yd takes it. The strongbox is
+`TreasureChest01`: `E` opens it, two waves (6, then 8 two seconds later, one champion each) spawn
+around it on a camp id of their own, and when both are dead the box drops loot as two boss kills
+(gear and skill guaranteed, orbs, a chance of a unique). Rampage: every kill within 3 s extends
+the streak (counter centre-top from 5 kills); a streak of 10+ pays `n^1.3 x 2` XP when it ends,
+named Rampage / Slaughter / Massacre / Annihilation; 25+ gives +10% speed while it lasts. Shrine
+timers show beside the counter. Both kinds show on the `M` map (gold shrines, brown boxes).
+Boss: every 12 s the road boss marks three spots (on the hero and 5 yd to each side) with Rain of
+Fire; after 1.5 s of warning they burn for 5 s (a boss hit per second while inside, 3 yd). Every
+9 s, when the hero is 8-30 yd away, it lowers its head for 0.8 s aimed at where the hero stood,
+then rushes at triple speed for up to 1.2 s, hitting for 2x on contact. Below 30% life it enrages
+(+30% speed, its timers run 30% faster). Unit-tested: the plan, streak rewards and shrine stats.
+Not yet seen in game: the boss moves especially need a look for fairness.

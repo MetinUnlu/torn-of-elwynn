@@ -55,6 +55,14 @@ pub(super) struct Enemy {
     /// Local mod: bosses and elites slam: seconds to the next slam, and the wind-up left.
     pub slam_t: f32,
     pub windup_t: f32,
+    /// Local mod (VISION 8.17): the road boss's charge (seconds to the next, wind-up left, rush
+    /// left, rush direction), its burning-ground timer, and whether it has enraged.
+    pub charge_t: f32,
+    pub charge_wind: f32,
+    pub charging: f32,
+    pub charge_dir: Vec3,
+    pub pool_t: f32,
+    pub enraged: bool,
 }
 
 /// How near the hero gets before a camp wakes; a wounded camp hears from further.
@@ -323,7 +331,7 @@ fn spawn_enemy(
 
 /// [`spawn_enemy`] with a champion affix (`0` for none): tougher, bigger, worth double.
 #[allow(clippy::too_many_arguments)]
-fn spawn_enemy_ex(
+pub(super) fn spawn_enemy_ex(
     commands: &mut Commands,
     run: &mut Run,
     def: &'static EnemyDef,
@@ -394,6 +402,12 @@ fn spawn_enemy_ex(
             steer_t: 0.0,
             slam_t: 5.0,
             windup_t: 0.0,
+            charge_t: 6.0,
+            charge_wind: 0.0,
+            charging: 0.0,
+            charge_dir: Vec3::ZERO,
+            pool_t: 9.0,
+            enraged: false,
         },
         Marks::debuffs(),
     ));
@@ -401,7 +415,7 @@ fn spawn_enemy_ex(
 
 /// Local mod: check whether a candidate spawn spot is on open ground (not inside a tree trunk,
 /// rock, fence, prop, or under a building roof) and return its grounded world position.
-fn clear_ground_spot(
+pub(super) fn clear_ground_spot(
     collision: &WorldCollision,
     world: &WorldPoint,
     p: Vec3,
@@ -803,6 +817,7 @@ pub(super) fn move_enemies(
     mut enemies: Query<(Entity, &mut Transform, &mut Enemy, &mut MovementState), Without<Hero>>,
     mut fx: Fx,
     mut hits: MessageWriter<Hit>,
+    mut pools: ResMut<super::road_events::PoolRequests>,
 ) {
     let dt = time.delta_secs().min(0.1);
     if dt <= 0.0 {
@@ -917,7 +932,7 @@ pub(super) fn move_enemies(
 
         // Under Fade the camp has lost the hero: it mills where it stands.
         let lost = run.mobile.vanish_t > 0.0 && !e.boss && e.aggro;
-        let held = e.stun_t > 0.0 || e.root_t > 0.0 || lost || e.windup_t > 0.0;
+        let held = e.stun_t > 0.0 || e.root_t > 0.0 || lost || e.windup_t > 0.0 || e.charge_wind > 0.0;
         let contact = dist <= HERO_RADIUS + e.radius + 0.35;
         e.steer_t = (e.steer_t - dt).max(0.0);
         if e.steer_t <= 0.0 {
@@ -947,6 +962,20 @@ pub(super) fn move_enemies(
             if (e.aggro || go) && dir != Vec3::ZERO {
                 let target = Quat::from_rotation_y(yaw_toward(dir));
                 tf.rotation = tf.rotation.slerp(target, (dt * 10.0).min(1.0));
+            }
+        }
+        // Local mod (VISION 8.17): a charging boss rushes straight on at triple speed and stops
+        // when it reaches the hero (a hit) or runs out of rush.
+        if e.charging > 0.0 && !hero_down {
+            e.charging -= dt;
+            step = e.charge_dir * e.speed * 3.0;
+            speed = e.speed * 3.0;
+            if contact {
+                e.charging = 0.0;
+                let taken = hero::hurt_hero(&mut run, e.damage * 2.0);
+                if taken > 0.0 {
+                    fx.number(hero_e, taken, true, COLOR_HURT);
+                }
             }
         }
         let shove = push.get(&ent).copied().unwrap_or_default();
@@ -1033,6 +1062,46 @@ pub(super) fn move_enemies(
                     fx.cast(ent, SLAM_SPELL, &[], None);
                     if e.area_boss && run.banner.is_none() {
                         run.banner = Some((format!("{} winds up a slam: get clear!", e.def.name), 1.6));
+                    }
+                }
+            }
+        }
+
+        // Local mod (VISION 8.17): the road boss also rains fire on the hero's ground, charges,
+        // and enrages below 30% life (faster, and its moves come faster).
+        if e.area_boss && e.aggro && !hero_down && e.stun_t <= 0.0 {
+            if !e.enraged && e.hp < e.max_hp * 0.3 {
+                e.enraged = true;
+                e.speed *= 1.3;
+                run.banner = Some((format!("{} enrages!", e.def.name), 2.5));
+            }
+            let pace = if e.enraged { 1.3 } else { 1.0 };
+            e.pool_t -= dt * pace;
+            if e.pool_t <= 0.0 && e.windup_t <= 0.0 {
+                e.pool_t = 12.0;
+                // One pool on the hero, two a few yards to either side: moving is the answer.
+                let side = Vec3::new(-to_hero.z, 0.0, to_hero.x).normalize_or(Vec3::X);
+                for off in [Vec3::ZERO, side * 5.0, -side * 5.0] {
+                    pools.0.push((hpos + off, e.damage));
+                }
+                if run.banner.is_none() {
+                    run.banner = Some((format!("{} calls down fire: keep moving!", e.def.name), 1.8));
+                }
+            }
+            if e.charge_wind > 0.0 {
+                e.charge_wind -= dt;
+                if e.charge_wind <= 0.0 {
+                    e.charging = 1.2;
+                }
+            } else if e.charging <= 0.0 && e.windup_t <= 0.0 {
+                e.charge_t -= dt * pace;
+                if e.charge_t <= 0.0 && (8.0..30.0).contains(&dist) {
+                    e.charge_t = 9.0;
+                    e.charge_wind = 0.8;
+                    // Aimed where the hero stands now: a sidestep during the wind-up dodges it.
+                    e.charge_dir = to_hero.normalize_or_zero();
+                    if run.banner.is_none() {
+                        run.banner = Some((format!("{} lowers its head: sidestep the charge!", e.def.name), 1.5));
                     }
                 }
             }

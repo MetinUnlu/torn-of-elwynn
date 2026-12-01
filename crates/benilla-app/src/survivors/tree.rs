@@ -12,8 +12,8 @@ use bevy::prelude::*;
 use super::data::Stat;
 use super::{hud, Phase, Run};
 
-pub(super) const TREE_SIZE: f32 = 2600.0;
-pub(super) const CENTER: f32 = 1300.0;
+pub(super) const TREE_SIZE: f32 = 3500.0;
+pub(super) const CENTER: f32 = 1750.0;
 /// Words in `Run::tree`: room for 1024 nodes. Older saves wrote 4 or 8 words and still load.
 pub(super) const TREE_WORDS: usize = 16;
 /// The clear gap kept between the edges of any two node circles.
@@ -515,6 +515,7 @@ fn build_graph() -> Graph {
         (Sector::Agility, -30.0, &AGI_RING2, &AGI_RING3, AGI_KEYS),
         (Sector::Intelligence, 90.0, &INT_RING2, &INT_RING3, INT_KEYS),
     ];
+    let mut ring3_hubs: Vec<Vec<usize>> = Vec::new();
     for (w, (sector, base_deg, ring2, ring3, keys)) in wings.into_iter().enumerate() {
         // Ring 2: seven wheels 16 degrees apart, each fed by the nearest ring-1 hub.
         let mut hubs2 = Vec::new();
@@ -566,10 +567,12 @@ fn build_graph() -> Graph {
             links.push((hubs3[if j == 0 { 0 } else { 4 }], k));
             links.push((hubs3[if j == 0 { 1 } else { 3 }], k));
         }
+        ring3_hubs.push(hubs3);
     }
+    let mut hybrid_ring2 = Vec::new();
     for (k, &outer) in hybrid_outer.iter().enumerate() {
         let deg = [-90.0, 30.0, 150.0][k];
-        wheel(&mut nodes, &mut links, outer, deg, 900.0, 805.0, Sector::Hybrid, HYBRID_RING2[k]);
+        hybrid_ring2.push(wheel(&mut nodes, &mut links, outer, deg, 900.0, 805.0, Sector::Hybrid, HYBRID_RING2[k]));
     }
     // Local mod (VISION 8.10): one mastery per wing, beside the middle ring-1 wheel.
     for (w, (sector, base_deg)) in [
@@ -595,9 +598,90 @@ fn build_graph() -> Graph {
         links.push((ring1_hubs[w][2], k));
     }
 
+    // Local mod (VISION 8.10, third growth): two outer rings beyond the far keystones, appended
+    // last so every saved allocation keeps its index.
+    for (w, (sector, base_deg, ring4, ring5)) in [
+        (Sector::Strength, -150.0f32, &STR_RING4, &STR_RING5),
+        (Sector::Agility, -30.0, &AGI_RING4, &AGI_RING5),
+        (Sector::Intelligence, 90.0, &INT_RING4, &INT_RING5),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut hubs4 = Vec::new();
+        for (k, &theme) in ring4.iter().enumerate() {
+            let off = -48.0 + 16.0 * k as f32;
+            let from = (((off + 40.0) / 20.0).round() as usize).min(4);
+            hubs4.push(wheel(&mut nodes, &mut links, ring3_hubs[w][from], base_deg + off, 1400.0, 1300.0, sector, theme));
+        }
+        for (k, &theme) in ring5.iter().enumerate() {
+            let off = -40.0 + 20.0 * k as f32;
+            let from = (((off + 48.0) / 16.0).round() as usize).min(6);
+            wheel(&mut nodes, &mut links, hubs4[from], base_deg + off, 1600.0, 1505.0, sector, theme);
+        }
+    }
+    for (k, &from) in hybrid_ring2.iter().enumerate() {
+        let deg = [-90.0, 30.0, 150.0][k];
+        wheel(&mut nodes, &mut links, from, deg, 1400.0, 1300.0, Sector::Hybrid, HYBRID_RING3[k]);
+    }
+
     relax(&mut nodes);
     Graph { nodes, links }
 }
+
+const STR_RING4: [Theme; 7] = [
+    ("Colossus Smash", Stat::Damage, 18.0),
+    ("Battle Shout", Stat::Strength, 18.0),
+    ("Shield Wall", Stat::Armor, 9.0),
+    ("Berserker Rage", Stat::DoubleHit, 0.10),
+    ("Commanding Presence", Stat::MaxHp, 0.16),
+    ("Overpower", Stat::PhysAmp, 0.22),
+    ("Whirling Steel", Stat::Area, 0.16),
+];
+const STR_RING5: [Theme; 5] = [
+    ("Titan's Blood", Stat::MaxHp, 0.18),
+    ("Ravager", Stat::Damage, 20.0),
+    ("Living Wall", Stat::Armor, 10.0),
+    ("Bloodbath", Stat::LifeLeech, 0.018),
+    ("Earthbreaker", Stat::Area, 0.18),
+];
+const AGI_RING4: [Theme; 7] = [
+    ("Killing Spree", Stat::DoubleHit, 0.10),
+    ("Deadly Throw", Stat::CritMult, 0.35),
+    ("Hunter's Mark", Stat::Crit, 0.08),
+    ("Evasion", Stat::Dodge, 0.09),
+    ("Blade Flurry", Stat::Haste, 0.12),
+    ("Serpent Sting", Stat::PhysAmp, 0.22),
+    ("Feline Swiftness", Stat::Speed, 0.12),
+];
+const AGI_RING5: [Theme; 5] = [
+    ("Shadow Dance", Stat::Crit, 0.09),
+    ("Bestial Wrath", Stat::Damage, 18.0),
+    ("Wind Serpent", Stat::Speed, 0.13),
+    ("Mutilate", Stat::CritMult, 0.40),
+    ("Ghostly Strike", Stat::Dodge, 0.10),
+];
+const INT_RING4: [Theme; 7] = [
+    ("Flamestrike", Stat::FireAmp, 0.26),
+    ("Frost Nova", Stat::FrostAmp, 0.26),
+    ("Shadow Bolt", Stat::ShadowAmp, 0.26),
+    ("Holy Nova", Stat::HolyAmp, 0.26),
+    ("Wrath", Stat::NatureAmp, 0.26),
+    ("Arcane Missiles", Stat::SpellAmp, 0.22),
+    ("Evocation", Stat::Regen, 2.2),
+];
+const INT_RING5: [Theme; 5] = [
+    ("Inferno", Stat::FireAmp, 0.30),
+    ("Ice Lance", Stat::FrostAmp, 0.30),
+    ("Dark Pact", Stat::ShadowAmp, 0.30),
+    ("Divine Spirit", Stat::Intelligence, 20.0),
+    ("Tranquility", Stat::Regen, 2.5),
+];
+const HYBRID_RING3: [Theme; 3] = [
+    ("Cleave and Volley", Stat::Area, 0.16),
+    ("Spellsword", Stat::SpellAmp, 0.18),
+    ("Paladin's Oath", Stat::MaxHp, 0.16),
+];
 
 /// A cluster wheel's notable: its name, stat and value; the six ring minors take the same stat
 /// at a third of the value, alternating with the sector's attribute.
@@ -1110,7 +1194,7 @@ pub(super) fn skill_tree_input(
 
     for ev in wheel.read() {
         let delta = if ev.y > 0.0 { 1.1 } else { 0.9 };
-        state.zoom = (state.zoom * delta).clamp(0.25, 1.65);
+        state.zoom = (state.zoom * delta).clamp(0.18, 1.65);
     }
 
     if let Ok(win) = windows.single() {
@@ -1122,7 +1206,7 @@ pub(super) fn skill_tree_input(
             } else if mouse.pressed(MouseButton::Left) && state.dragging {
                 let d = cursor - state.last_cursor;
                 state.moved += d.length();
-                state.pan = (state.pan + d).clamp(Vec2::splat(-1250.0), Vec2::splat(1250.0));
+                state.pan = (state.pan + d).clamp(Vec2::splat(-1700.0), Vec2::splat(1700.0));
                 state.last_cursor = cursor;
             }
         }
@@ -1445,8 +1529,8 @@ mod tests {
     }
 
     #[test]
-    fn tree_has_640_plus_connected_nodes_within_bitset() {
-        assert!(NODES.len() >= 640, "expected >= 640 nodes, got {}", NODES.len());
+    fn tree_has_940_plus_connected_nodes_within_bitset() {
+        assert!(NODES.len() >= 940, "expected >= 940 nodes, got {}", NODES.len());
         assert!(NODES.len() <= TREE_WORDS * 64 - 1, "exceeded the bitset");
 
         let mut seen = HashSet::new();

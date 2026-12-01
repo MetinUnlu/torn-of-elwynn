@@ -490,6 +490,14 @@ nodes. **Stat highlight:** header buttons (Life, Defence, Crit, Speed, Spell, El
 Area) light every matching node cyan, keystones included by their bonuses: PoE's search, without
 typing.
 
+**Third growth (~980 nodes, 5.4x the original 181).** Two more rings beyond the far keystones:
+seven wheels per wing at 1400 px (Colossus Smash, Shield Wall, Berserker Rage; Killing Spree,
+Evasion, Blade Flurry; Flamestrike, Frost Nova, Shadow Bolt, Arcane Missiles, Evocation, ...) and
+five at 1600 px (Titan's Blood, Ravager, Bloodbath; Shadow Dance, Mutilate, Ghostly Strike;
+Inferno, Ice Lance, Dark Pact, Divine Spirit, Tranquility), plus a hybrid wheel on each bridge
+(Cleave and Volley, Spellsword, Paladin's Oath). The canvas is 3500 px; zoom goes out to 0.18x to
+see it whole. This uses the 1024-node mask almost fully: a further growth needs `TREE_WORDS = 32`.
+
 **Masteries.** One per wing, beside the middle wheel of the first ring: *Warlord's* (+15% life /
 +10% physical damage and area / +8% extra strike), *Huntmaster's* (+8% crit / +12% speed / +8%
 dodge), *Archmage's* (+15% spell damage / +1 to all skills / +10% fortify). Taking one costs a point

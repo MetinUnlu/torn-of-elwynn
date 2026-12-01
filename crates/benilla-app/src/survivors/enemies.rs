@@ -311,6 +311,13 @@ pub(super) fn map_mods(run: &Run) -> Vec<usize> {
     out
 }
 
+/// Local mod (VISION 8.21): a monster's experience: champions double, and +8% per map tier above
+/// the first, so levelling keeps pace in Nightmare, Hell and Torment.
+pub(super) fn monster_xp(base: u32, champion: bool, tier: u32) -> u32 {
+    let b = if champion { base * 2 } else { base };
+    (b as f32 * (1.0 + 0.08 * tier.saturating_sub(1) as f32)).round() as u32
+}
+
 /// Extra magic find a corrupted map pays for its added danger.
 pub(super) const CORRUPTION_MF: f32 = 0.30;
 
@@ -419,7 +426,7 @@ pub(super) fn spawn_enemy_ex(
             speed: def.speed * c_speed * t_speed,
             damage: def.damage * data::damage_scale(map_clock(&run)) * lv_mult * c_dmg * catch_dmg * t_dmg,
             radius: radius_for(def) * c_size,
-            xp: if champion > 0 { def.xp * 2 } else { def.xp },
+            xp: monster_xp(def.xp, champion > 0, run.tier),
             boss,
             attack_cd: 0.5,
             slow: 1.0,
@@ -1532,6 +1539,13 @@ pub(super) fn foe_labels(
 #[cfg(test)]
 mod density_tests {
     use super::*;
+
+    #[test]
+    fn harder_maps_teach_more() {
+        assert_eq!(monster_xp(10, false, 1), 10);
+        assert_eq!(monster_xp(10, true, 1), 20);
+        assert_eq!(monster_xp(10, false, 19), 24);
+    }
 
     #[test]
     fn the_map_tier_not_the_clock_drives_difficulty() {

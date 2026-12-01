@@ -735,3 +735,5 @@ climbing past the old fifteen-minute curve (`enemies::map_clock` goes beyond it)
 keeps rising by two per tier, and every map keeps three modifiers plus an optional corruption.
 The device shows Normal, Nightmare and Hell, then the highest open Torment and the next (locked)
 one, so the tab row stays short. Stars stop at Hell (18 in all): Torment's reward is the loot.
+Monsters give +8% experience per tier above the first (`enemies::monster_xp`), so levelling keeps
+pace with the rising XP curve: a tier-19 map teaches about 2.4x what tier 1 does.

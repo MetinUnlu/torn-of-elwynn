@@ -990,7 +990,8 @@ pub(super) fn start_run(run: &mut Run, selection: &mut Selection) -> bool {
         return false;
     };
     // The world goes to the battleground picked; until now it stood in the last one.
-    selection.stage = selection.map;
+    // Local mod (VISION 8.18): every run starts in the one town, Goldshire.
+    selection.stage = super::town::hub_stage();
     let next_guid = run.next_guid;
     *run = Run {
         class,

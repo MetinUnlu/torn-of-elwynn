@@ -221,6 +221,14 @@ impl MerchantStock {
     }
 }
 
+/// Local mod (VISION 8.18): the one town. Every other zone is a map reached through its device.
+pub(super) const HUB_ZONE: &str = "Elwynn Forest";
+
+/// The `data::MAPS` index of the hub zone.
+pub(super) fn hub_stage() -> usize {
+    data::MAPS.iter().position(|m| m.name == HUB_ZONE).unwrap_or(0)
+}
+
 pub(super) fn town_pos(stage: usize, layouts: &ZoneLayouts) -> Vec3 {
     let stage = stage.min(data::MAPS.len() - 1);
     let map = &data::MAPS[stage];
@@ -357,9 +365,17 @@ pub(super) fn recall_to_town(
     // Local mod (VISION 8.6): remember where the hero left the road (a death leaves the body here).
     if matches!(run.area, AreaMode::Road { .. }) && !run.road_boss_slain {
         run.return_point = Some(tf.translation);
+        run.return_stage = stage;
     }
-    let tpos = town_pos(stage, layouts);
-    teleport_hero(tf, hm, tpos, world, collision);
+    // Local mod (VISION 8.18): one town. Outside its zone the hero is sent home by a load
+    // (`waypoint::go_home`); inside it, a teleport as before.
+    if stage == hub_stage() {
+        let tpos = town_pos(stage, layouts);
+        teleport_hero(tf, hm, tpos, world, collision);
+    } else {
+        run.go_home = true;
+    }
+    let stage = hub_stage();
     run.area = AreaMode::Town;
     run.town_visits += 1;
     run.hp = run.stats().max_hp;
@@ -395,7 +411,15 @@ pub(super) fn sync_town_entities(
     mut spawned_stage: Local<Option<usize>>,
 ) {
     let stage = selection.stage.min(data::MAPS.len() - 1);
-    if *spawned_stage != Some(stage) {
+    // Local mod (VISION 8.18): only Goldshire is a town; other zones are maps without one.
+    if stage != hub_stage() {
+        if spawned_stage.is_some() {
+            for e in &existing_town {
+                commands.entity(e).despawn();
+            }
+            *spawned_stage = None;
+        }
+    } else if *spawned_stage != Some(stage) {
         for e in &existing_town {
             commands.entity(e).despawn();
         }
@@ -472,9 +496,8 @@ pub(super) fn activate_interactable(
     match kind {
         // Local mod (VISION 8.5): the Map Portal opens the waypoint screen.
         InteractKind::MapPortal => next.set(Phase::Waypoint),
+        // Local mod (VISION 8.18): a finished map sends the hero home to pick the next one.
         InteractKind::ExitPortal => {
-            run.return_point = None;
-            run.tier += 1;
             run.road_boss_slain = false;
             run.road_seeded = false;
             spawner.clear_camps();
@@ -482,7 +505,12 @@ pub(super) fn activate_interactable(
                 commands.entity(e).despawn();
             }
             merchant.refresh_for(rng, run.tier, run.level, run.class.pool);
-            enter_road(run, stage, layouts, tf, hm, world, collision);
+            recall_to_town(run, stage, layouts, tf, hm, world, collision);
+            run.return_point = None;
+            run.banner = Some((
+                format!("Map complete! Back in {}: the Map Device has your next map.", super::town_scene::town_name(HUB_ZONE)),
+                4.5,
+            ));
         }
         InteractKind::Merchant => {
             merchant.ensure_stocked(rng, run);
@@ -497,30 +525,6 @@ pub(super) fn activate_interactable(
         InteractKind::Smith => next.set(Phase::Forge),
         InteractKind::Trainer => respec(run),
     }
-}
-
-/// Local mod: once the road's boss has fallen, the next road is a fresh tier: forget the old
-/// road's monsters, drops and return point, and restock the merchant.
-pub(super) fn advance_tier_if_done(
-    commands: &mut Commands,
-    run: &mut Run,
-    rng: &mut Rng,
-    merchant: &mut MerchantStock,
-    spawner: &mut super::enemies::Spawner,
-    road_entities: &[Entity],
-) {
-    if !run.road_boss_slain {
-        return;
-    }
-    run.return_point = None;
-    run.tier += 1;
-    run.road_boss_slain = false;
-    run.road_seeded = false;
-    spawner.clear_camps();
-    for &e in road_entities {
-        commands.entity(e).despawn();
-    }
-    merchant.refresh_for(rng, run.tier, run.level, run.class.pool);
 }
 
 /// Local mod (VISION 8.9): a hidden piece for `slot`: 2% a unique of that slot, else Epic 8%,
@@ -616,15 +620,13 @@ pub(super) fn update_interactables(
     nearby.0 = closest.map(|ia| {
         let prompt = match ia.kind {
             InteractKind::MapPortal => {
-                if run.return_point.is_some() && !run.road_boss_slain && run.road_seeded {
-                    "[E] Map Portal: waypoints (return to where you left)".to_string()
+                if run.return_point.is_some() {
+                    "[E] Map Device: pick a map (or return to where you left)".to_string()
                 } else {
-                    "[E] Map Portal: waypoints".to_string()
+                    "[E] Map Device: pick a map".to_string()
                 }
             }
-            InteractKind::ExitPortal => {
-                format!("[E] Enter Portal to Tier {}", run.tier + 1)
-            }
+            InteractKind::ExitPortal => "[E] Map complete: return to Goldshire".to_string(),
             InteractKind::Merchant => "[E] Talk to Quartermaster (Shop)".into(),
             InteractKind::GemVendor => "[E] Arcanist Lyra (Support Gems)".into(),
             InteractKind::Stash => "[E] Open Stash Chest".into(),

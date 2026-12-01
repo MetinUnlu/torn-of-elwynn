@@ -314,6 +314,15 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     highlight and three masteries, Augment/Annul at the forge, loot filter (`L`, hold `Alt`), the
     atlas (stars and zone unlocks) and per-base implicits.
 
+52. **Road events** (`road_events.rs`, VISION 8.14-8.17): shrines (walk over: Fury, Haste, Titans,
+    Fortune, Renewal), Rampage kill streaks (bonus XP from 10 kills), strongboxes (`E`: two waves,
+    then boss loot), and the road boss's Rain of Fire pools, charge and enrage.
+53. **One town and a Map Device** (`waypoint.rs`, `town.rs`, VISION 8.18; owner's call 2026-12-01):
+    Goldshire is the only town. The portal lists the six zones as maps (tiers 1-6 in WoW level
+    order) in three cycles (Normal, Nightmare, Hell: tiers 7-12, 13-18); maps open one by one.
+    Recall/death/exit outside Elwynn load Goldshire (`Run::go_home`); other zones have no town.
+    The per-zone `town_style real` lines in Westfall/Duskwood layouts are now unused.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.

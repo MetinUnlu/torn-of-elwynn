@@ -218,11 +218,13 @@ impl Plugin for SurvivorsPlugin {
                     .after(hud::keys),
             )
             .init_resource::<waypoint::ZoneList>()
+            .init_resource::<waypoint::DeviceState>()
             .add_systems(Startup, waypoint::setup_waypoints)
             .add_systems(
                 Update,
                 (
                     waypoint::find_zones,
+                    waypoint::go_home,
                     waypoint::track_atlas,
                     waypoint::waypoint_clicks,
                     waypoint::waypoint_hover,
@@ -567,6 +569,11 @@ pub(super) struct Run {
     pub shrine_t: [f32; 4],
     pub streak: u32,
     pub streak_t: f32,
+    /// Local mod (VISION 8.18): one town. The zone the return point lies in, a request to load
+    /// Goldshire (set by recall/death/exit outside it), and a return spot to land on after a load.
+    pub return_stage: usize,
+    pub go_home: bool,
+    pub pending_return: Option<Vec3>,
 }
 
 impl Default for Run {
@@ -626,6 +633,9 @@ impl Default for Run {
             shrine_t: [0.0; 4],
             streak: 0,
             streak_t: 0.0,
+            return_stage: 0,
+            go_home: false,
+            pending_return: None,
             road_boss_slain: false,
         }
     }

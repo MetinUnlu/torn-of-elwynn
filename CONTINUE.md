@@ -32,11 +32,18 @@ rebuilt, so it does not have these yet. Next session, first run
 **Playtest note for the atlas:** locking can surprise you. Any zone you have visited stays open, but
 a fresh character can only travel to Elwynn (and its own start zone) until Elwynn's Tier 2 boss falls.
 
+## Newest (2026-12-01): one town, a Map Device, road events
+
+- **One town** (owner's call): Goldshire is the only hub; the portal is a **Map Device** listing the
+  six zones as maps (tiers 1-6), repeated as Nightmare (7-12) and Hell (13-18). VISION 8.18.
+- **Road events**: shrines, Rampage streaks, strongboxes, and boss pools / charge / enrage. VISION
+  8.14-8.17.
+- First things to playtest: travel to Westfall through the device and back with `T`; a boss fight
+  (are the fire pools and the charge fair?); opening a strongbox.
+
 ## Still to do (designed, not built)
 
 - **Potion drops with mods** (VISION 8.11): Seething, Bubbling, of Staunching, of Heat.
-- **Real towns for the last three zones** (VISION 8.4): Stranglethorn, Un'Goro and Silithus still use
-  the camp; pick their real hubs on the stitched minimap.
 - **Save the loot filter mode and the return point** across sessions.
 - **Balance pass** after density, tiers and the bigger tree: monsters were already too weak for a
   geared hero (AGENTS item 29).

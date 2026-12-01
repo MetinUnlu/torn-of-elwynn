@@ -643,3 +643,32 @@ Fire; after 1.5 s of warning they burn for 5 s (a boss hit per second while insi
 then rushes at triple speed for up to 1.2 s, hitting for 2x on contact. Below 30% life it enrages
 (+30% speed, its timers run 30% faster). Unit-tested: the plan, streak rewards and shrine stats.
 Not yet seen in game: the boss moves especially need a look for fairness.
+
+### 8.18 One Town, a Map Device and Cycles  **[shipped]** (`waypoint.rs`, `town.rs`)
+
+**Why (owner's call, 2026-12-01).** Games like *Shadow Dungeon* keep one town and send you out
+through a portal to many instances. One hub is easier to make great (one set of NPC spots to
+polish, one place to learn) and it turns the zones into a clear progression instead of six
+little towns. This replaces §8.4's per-zone towns and §8.5's waypoint list.
+
+**Rules.**
+- **Goldshire is the only town.** Recall (`T`), death and a finished map all bring the hero home;
+  outside Elwynn that is a load (the loading screen), inside it a teleport.
+- **The portal is a Map Device.** It lists the six zones as maps in WoW's level order, each with its
+  own tier: Elwynn 1, Westfall 2, Duskwood 3, Stranglethorn 4, Un'Goro 5, Silithus 6.
+- **Cycles.** The same six maps repeat as *Nightmare* (tiers 7-12) and *Hell* (13-18). Tier drives
+  monster level, health, damage and the map modifiers (§ AGENTS item 35), so a Nightmare
+  Westfall is a different fight from a Normal one. Tabs at the top of the device switch cycles.
+- **Unlocks.** A map opens once the tier before it is cleared anywhere (so maps open one by one);
+  a cycle opens once the six maps of the cycle before it are cleared. Locked rows say why.
+- **Stars.** One per map per cycle cleared (18 in all), each +1 passive point and +1% magic find.
+- **Finishing a map.** The boss's exit portal now reads "Map complete: return to Goldshire"; the
+  device has the next map.
+- **Return where you left** (§8.6) still works across zones: the device's top row loads that
+  zone and lands the hero on the spot (its road is planned afresh when it was another zone).
+
+**How it is built.** `town::hub_stage()` names Elwynn the hub; the town is spawned only there.
+`recall_to_town` teleports inside the hub zone and otherwise sets `Run::go_home`, which
+`waypoint::go_home` turns into a clean road and `Selection::stage = hub`. `drive_hero`, on a
+zone load, lands the hero in town, at the road start, or on `Run::pending_return`. A new run always
+starts in Goldshire. A unit test checks map tiers, unlock order, cycle unlocks and stars.

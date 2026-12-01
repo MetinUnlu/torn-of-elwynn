@@ -443,10 +443,18 @@ pub(super) fn drive_hero(
             }
             let _map = selection.stage_def();
             let mut teleported = false;
-            if *last_stage != Some(stage) || flat(pos - town_home).length() > 3500.0 {
-                // Just entered another world stage: start in Town Sanctuary.
+            // Local mod (VISION 8.18): a load lands in town (Goldshire), at a map's road start,
+            // or on a pending return spot.
+            let entry = if matches!(run.area, AreaMode::Town) {
+                town_home
+            } else {
+                run.pending_return
+                    .unwrap_or_else(|| super::town::road_start_pos(stage, &layouts))
+            };
+            if *last_stage != Some(stage) || flat(pos - entry).length() > 3500.0 {
+                // Just entered another world stage.
                 *last_stage = Some(stage);
-                pos = town_home;
+                pos = entry;
                 pos.y = world.terrain_height_under(pos).unwrap_or(pos.y);
                 hm.airborne = false;
                 hm.vy = 0.0;

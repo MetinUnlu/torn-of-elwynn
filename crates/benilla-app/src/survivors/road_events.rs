@@ -307,7 +307,9 @@ pub(super) fn road_events(
             BoxState::Waves(n, t) => {
                 let t = t - dt;
                 if n < 2 && t <= 0.0 {
-                    let count = if n == 0 { 6 } else { 8 };
+                    // Local mod (VISION 8.26): one more monster per wave each cycle (Nightmare +1...).
+                    let cycle = (run.tier.saturating_sub(1) / 6) as usize;
+                    let count = if n == 0 { 6 } else { 8 } + cycle;
                     let pool = data::wave_pool(super::enemies::map_clock(&run), roster.enemies.len());
                     let champ_at = rng.index(count);
                     for m in 0..count {

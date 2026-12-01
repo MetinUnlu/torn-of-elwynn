@@ -778,3 +778,9 @@ tip per move (slam, charge, fire, plain attacks).
 Denser roads fill the 24-slot bag fast. A **Sort** button on the character screen's backpack
 header orders it best first: gear by rarity (uniques first) then item level, then skills, then
 support gems; empty slots last. A unit test checks nothing is lost and the order holds.
+
+### 8.26 Endgame Texture  **[shipped]** (`enemies::champion_share`)
+
+Higher tiers should feel *different*, not only bigger numbers: the share of groups led by a
+champion grows from 20% at tier 1 by 1.5% per tier to at most 45% (Hell maps are full of named
+threats), and strongbox waves gain one monster per cycle (Nightmare 7 and 9, Hell 8 and 10, ...).

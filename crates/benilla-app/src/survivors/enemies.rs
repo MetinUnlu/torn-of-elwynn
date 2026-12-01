@@ -320,6 +320,12 @@ pub(super) fn monster_xp(base: u32, champion: bool, tier: u32) -> u32 {
     (b as f32 * (1.0 + 0.08 * tier.saturating_sub(1) as f32)).round() as u32
 }
 
+/// Local mod (VISION 8.26): the share of groups led by a champion: 20% at tier 1, +1.5% per tier,
+/// at most 45%, so higher maps feel busier with named threats, not only tougher numbers.
+pub(super) fn champion_share(tier: u32) -> f32 {
+    (0.20 + 0.015 * tier.saturating_sub(1) as f32).min(0.45)
+}
+
 /// Extra magic find a corrupted map pays for its added danger.
 pub(super) const CORRUPTION_MF: f32 = 0.30;
 
@@ -757,7 +763,7 @@ pub(super) fn spawn_enemies(
         let id = sp.next_camp;
         sp.next_camp += 1;
         // Local mod: elites always, other packs one time in five, roll a champion affix.
-        let champion = if pack.elite || (!pack.blob && rng.f32() < 0.2) {
+        let champion = if pack.elite || (!pack.blob && rng.f32() < champion_share(run.tier)) {
             1 + rng.index(CHAMPION_AFFIXES.len()) as u8
         } else {
             0
@@ -1541,6 +1547,13 @@ pub(super) fn foe_labels(
 #[cfg(test)]
 mod density_tests {
     use super::*;
+
+    #[test]
+    fn champions_grow_with_the_tier() {
+        assert!((champion_share(1) - 0.20).abs() < 1e-6);
+        assert!(champion_share(10) > champion_share(2));
+        assert!((champion_share(60) - 0.45).abs() < 1e-6, "capped");
+    }
 
     #[test]
     fn harder_maps_teach_more() {

@@ -1009,7 +1009,7 @@ pub(super) fn start_run(run: &mut Run, selection: &mut Selection) -> bool {
     run.hp = run.stats().max_hp;
     run.banner = Some((
         format!(
-            "{} — Talk to Marcus or Arcanist Lyra (E), check Stash (E), or use the Map Portal (E). M: map",
+            "{} — Talk to Marcus or Arcanist Lyra (E), check Stash (E), or use the Map Device (E). H: controls",
             super::town_scene::town_name(selection.stage_def().name)
         ),
         5.5,

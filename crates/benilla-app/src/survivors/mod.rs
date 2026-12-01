@@ -14,6 +14,7 @@ mod enemies;
 mod fill;
 mod gems;
 mod grade;
+mod help;
 mod hero;
 mod forge;
 mod hud;
@@ -185,6 +186,8 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(OnEnter(Phase::Waypoint), pause)
             .add_systems(OnEnter(Phase::WorldMap), pause)
             .add_systems(Startup, potions::setup_belt.after(hud::setup_hud))
+            .init_resource::<help::HelpState>()
+            .add_systems(Update, help::help_card.after(WorldStage::Input))
             .init_resource::<road_events::RoadEvents>()
             .init_resource::<road_events::PoolRequests>()
             .add_systems(

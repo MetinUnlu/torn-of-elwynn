@@ -757,3 +757,11 @@ them (three item levels above the map, on top of its normal loot and its 15% ran
 
 The Map Device shows each map's boss treasure under its row, and a banner calls the drop. A unit
 test checks every name exists and no unique is on two bosses.
+
+### 8.23 Controls Card (`H`)  **[shipped]** (`help.rs`)
+
+Manual combat, potions, the map, the filter and the device brought a dozen new keys. `H` shows
+a see-through card at the left of the screen with every key, grouped (move and look, fight, loot
+and town, screens). It does not pause, so a new player (the owner's brother) can keep it open
+while learning; the town's welcome banner points to it. A unit test keeps the card in step with
+the new keys.

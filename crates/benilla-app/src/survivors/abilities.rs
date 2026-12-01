@@ -893,6 +893,7 @@ pub(super) fn apply_hits(
                 pos,
                 xp: en.xp,
                 boss: en.boss,
+                area_boss: en.area_boss,
                 champion: en.champion > 0,
             });
             run.kills += 1;

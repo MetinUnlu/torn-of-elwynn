@@ -338,6 +338,12 @@ pub(super) fn build_waypoints(
                     stars(&run, i)
                 );
                 let title = format!("{}. {}", k + 1, data::MAPS[i].name);
+                // Local mod (VISION 8.22): what this map's boss is known to carry.
+                let sig: Vec<&str> = super::items::BOSS_UNIQUES
+                    .get(k)
+                    .map(|l| l.iter().map(|n| n.split(',').next().unwrap_or(n)).collect())
+                    .unwrap_or_default();
+                let sub = format!("{sub}\nBoss treasure: {}", sig.join(", "));
                 if map_open(&run, k, cycle) {
                     row(panel, f, WaypointAction::Map(k), &title, &sub, if cleared { GREEN } else { GOLD }, false);
                 } else {
@@ -605,7 +611,13 @@ pub(super) fn track_atlas(
         let gold = first_clear_gold(run.tier);
         run.gold += gold;
         if let Ok(tf) = hero.single() {
-            loot.write(Loot { pos: tf.translation + Vec3::X * 1.5, xp: 0, boss: true, champion: true });
+            loot.write(Loot {
+                pos: tf.translation + Vec3::X * 1.5,
+                xp: 0,
+                boss: true,
+                area_boss: false,
+                champion: true,
+            });
         }
         run.banner = Some((
             format!(

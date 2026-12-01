@@ -45,6 +45,8 @@ a fresh character can only travel to Elwynn (and its own start zone) until Elwyn
 - **Map completion**: summary banner and a first-clear bonus. VISION 8.20.
 - **Torment**: endless cycles after Hell (Torment I, II, ... six tiers each). VISION 8.21.
 - **Tree third growth**: ~980 nodes. VISION 8.10.
+- **Signature boss loot**: each map boss has three signature uniques (25% per kill). VISION 8.22.
+- **XP scales with tier** (+8% per tier).
 - **Potion reagents**: bosses/champions drop reagents that mod a belt potion (Enduring, Ample,
   Concentrated, Seething). VISION 8.11.
 - First things to playtest: travel to Westfall through the device and back with `T`; a boss fight

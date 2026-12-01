@@ -737,3 +737,23 @@ The device shows Normal, Nightmare and Hell, then the highest open Torment and t
 one, so the tab row stays short. Stars stop at Hell (18 in all): Torment's reward is the loot.
 Monsters give +8% experience per tier above the first (`enemies::monster_xp`), so levelling keeps
 pace with the rising XP curve: a tier-19 map teaches about 2.4x what tier 1 does.
+
+### 8.22 Signature Boss Loot (target farming)  **[shipped]** (`items::BOSS_UNIQUES`)
+
+**Why.** In PoE and Diablo you farm a boss because of what it drops. With only random uniques, the
+best map is always simply the hardest one; signature drops give every map its own reason to run.
+
+**Rules.** Each map boss has three signature uniques and a 25% chance per kill to drop one of
+them (three item levels above the map, on top of its normal loot and its 15% random unique):
+
+| Map | Signature uniques |
+|---|---|
+| Elwynn Forest | Ring of the Gilded Hoard, Boots of the Shadow Flame, Signet of the Unbroken |
+| Westfall | Gloves of the Hypnotic Flame, Shadowcraft Tunic, Helm of the Executioner |
+| Duskwood | Benediction, Crown of the Fallen King, Robes of the Archmage |
+| Stranglethorn | Rhok'delar, Ashkandi, Gauntlets of Annihilation |
+| Un'Goro | Sulfuras, Greatstaff of the Guardian, Sabatons of the Juggernaut |
+| Silithus | Thunderfury, Band of Accuria, Breastplate of the Undying |
+
+The Map Device shows each map's boss treasure under its row, and a banner calls the drop. A unit
+test checks every name exists and no unique is on two bosses.

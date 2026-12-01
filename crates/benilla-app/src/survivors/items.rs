@@ -1546,8 +1546,38 @@ static UNIQUES: &[UniqueDef] = &[
 ];
 
 /// Local mod: a random unique; its flat power bonuses grow a little with item level.
+/// Local mod (VISION 8.22): each map boss's signature uniques, by campaign map (Elwynn first).
+pub(super) const BOSS_UNIQUES: [[&str; 3]; 6] = [
+    ["Ring of the Gilded Hoard", "Boots of the Shadow Flame", "Signet of the Unbroken"],
+    ["Gloves of the Hypnotic Flame", "Shadowcraft Tunic", "Helm of the Executioner"],
+    ["Benediction, the Light's Mercy", "Crown of the Fallen King", "Robes of the Archmage"],
+    [
+        "Rhok'delar, Longbow of the Ancient Keepers",
+        "Ashkandi, Greatsword of the Brotherhood",
+        "Gauntlets of Annihilation",
+    ],
+    ["Sulfuras, Hand of Ragnaros", "Greatstaff of the Guardian", "Sabatons of the Juggernaut"],
+    [
+        "Thunderfury, Blessed Blade of the Windseeker",
+        "Band of Accuria",
+        "Breastplate of the Undying",
+    ],
+];
+/// The chance a map boss drops one of its signature uniques (on top of its normal loot).
+pub(super) const SIGNATURE_CHANCE: f32 = 0.25;
+
+/// A unique by name, if it exists.
+pub(super) fn roll_named_unique(rng: &mut Rng, name: &str, item_level: u32) -> Option<Item> {
+    let u = UNIQUES.iter().find(|u| u.name == name)?;
+    Some(make_unique(rng, u, item_level))
+}
+
 pub(super) fn roll_unique(rng: &mut Rng, item_level: u32) -> Item {
     let u = &UNIQUES[rng.index(UNIQUES.len())];
+    make_unique(rng, u, item_level)
+}
+
+fn make_unique(rng: &mut Rng, u: &UniqueDef, item_level: u32) -> Item {
     let lv = 1.0 + 0.10 * (item_level.max(1) - 1) as f32;
     let mods = u
         .mods
@@ -1600,7 +1630,9 @@ pub(super) fn drop_items(
     mut drops: MessageReader<Loot>,
     mut rng: ResMut<Rng>,
     mut run: ResMut<Run>,
+    selection: Res<super::Selection>,
 ) {
+    let stage = selection.stage.min(data::MAPS.len() - 1);
     let ilvl = drop_ilvl(run.level, run.tier, run.monster_level_offset, false);
     // Local mod: a tier's map modifiers add magic find on top of the hero's.
     let mf = run.stats().magic_find + super::enemies::map_effect(&run).4;
@@ -1624,6 +1656,16 @@ pub(super) fn drop_items(
                 run.banner = Some((format!("A unique drops: {}!", item.name), 4.0));
             }
             spawn_ground(&mut commands, run.guid(), d.pos - Vec3::X * 0.8, item);
+        }
+        // Local mod (VISION 8.22): a map boss may drop one of its signature uniques.
+        if d.area_boss && rng.f32() < SIGNATURE_CHANCE {
+            if let Some(k) = super::waypoint::map_of(stage) {
+                let name = BOSS_UNIQUES[k][rng.index(3)];
+                if let Some(item) = roll_named_unique(&mut rng, name, ilvl + 3) {
+                    run.banner = Some((format!("The boss's signature treasure: {name}!"), 4.5));
+                    spawn_ground(&mut commands, run.guid(), d.pos + Vec3::Z * 1.6, item);
+                }
+            }
         }
         // Local mod: support gems drop too (the vendor still sells them).
         if d.boss || rng.f32() < SUPPORT_CHANCE {
@@ -1984,5 +2026,24 @@ mod ilvl_tests {
         assert!(drop_ilvl(20, 18, 0, true) >= 36, "Hell bosses reach T1 affixes");
         assert_eq!(drop_ilvl(1, 1, -5, false), 1, "never below 1");
         assert_eq!(best_tier(drop_ilvl(5, 18, 0, false)), 1);
+    }
+}
+
+#[cfg(test)]
+mod signature_tests {
+    use super::*;
+
+    #[test]
+    fn every_signature_unique_exists_once() {
+        let mut rng = Rng::default();
+        let mut seen = std::collections::HashSet::new();
+        for list in BOSS_UNIQUES {
+            for name in list {
+                let it = roll_named_unique(&mut rng, name, 10).expect(name);
+                assert_eq!(it.rarity, Rarity::Legendary);
+                assert!(seen.insert(name), "{name} is on two bosses");
+            }
+        }
+        assert!(roll_named_unique(&mut rng, "Nope", 1).is_none());
     }
 }

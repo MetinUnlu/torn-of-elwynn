@@ -212,6 +212,8 @@ pub(super) struct Loot {
     pub pos: Vec3,
     pub xp: u32,
     pub boss: bool,
+    /// Local mod (VISION 8.22): the map's own boss (signature uniques).
+    pub area_boss: bool,
     /// Local mod: a champion's kill, worth better loot.
     pub champion: bool,
 }

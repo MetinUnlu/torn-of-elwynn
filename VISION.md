@@ -812,3 +812,50 @@ Gold piles up once gear is good; an ARPG needs sinks that still feel like progre
 an alchemical reagent for `200 + 25 x tier` gold, applied at once like a dropped one (a random mod
 on a random belt potion, replacing what it had). It turns spare gold into potion upgrades and
 lets a player chase a Seething Healing Potion without waiting on boss drops.
+
+## 9. Next Designs (written during the owner's playtest, not built yet)
+
+### 9.1 A Signature Mechanic per Map Boss  **[designed]**
+
+**Why.** Every road boss shares slam, fire and charge. Each map should end with a fight you
+remember by name, the way Diablo's act bosses are each a different test.
+
+| Map | Boss twist (on top of the shared moves) | What it tests |
+|---|---|---|
+| Elwynn Forest | **Pack Leader**: calls two wolves (champion adds) at 75% and 40% life | target priority (kill adds or burn the boss) |
+| Westfall | **Defias Explosives**: drops three bombs that explode after 2.5 s (red circle on the ground) | spatial awareness |
+| Duskwood | **Night Terror**: every 15 s the light dims for 3 s and the boss heals 5% unless hit | sustained damage |
+| Stranglethorn | **Venom**: hits stack a poison (2% max life per second, 3 stacks) that a Healing Potion cleanses | potion timing |
+| Un'Goro | **Eruption**: the boss's fire pools are larger and leave 10 s of burning ground (shrinking arena) | positioning over time |
+| Silithus | **Burrow**: at 66% and 33% the boss burrows, reappears under the hero after 2 s (dust telegraph) | constant movement |
+
+Mechanics scale with the cycle: Nightmare adds a second wave of each, Hell shortens telegraphs
+by 20%, Torment adds the next map's twist as well (two twists at once).
+
+### 9.2 Gem Quality  **[designed]**
+
+**Why.** Support gems are static once socketed; PoE's quality turns a found gem into a
+long-term upgrade target.
+
+**Rules.** Support gems drop with 0-10% quality (higher on harder maps); each 1% quality adds a
+small gem-specific bonus (Empower: +0.5% damage per 1%; Faster Casting: +0.25% cast speed per 1%).
+A new crafting orb, *Gemcutter's Prism*, adds 5% quality up to 20%. Tooltips show quality and
+its bonus; the save stores it per socket.
+
+### 9.3 Co-op with the Brother (future, large)  **[idea]**
+
+**Why.** The owner plays with their brother. The engine is a WoW client with a protocol layer, so
+a two-hero session is conceivable but large: a host runs the simulation (monsters, loot, the road)
+and a guest sends inputs and draws the host's world. First step would be local split-screen or
+a "second hero on the same keyboard/controller" mode, which needs no networking. To be scoped
+with the owner before any work.
+
+### 9.4 Crafting Bench Recipes  **[designed]**
+
+**Why.** Reforge/Augment/Annul are random. PoE's bench gives *deterministic* crafts for a price:
+the safety net that lets a player finish an item.
+
+**Rules.** Smith Argus learns recipes from first clears (each map's first clear teaches one): e.g.
+"+20-25 flat damage (prefix)", "+8% crit (suffix)", "+12% life (prefix)". A bench craft adds that
+exact affix if the side has room, costs gold and one orb, and only one bench affix per item (marked
+"crafted" in the tooltip; removable for free).

@@ -41,6 +41,8 @@ pub(super) enum SheetSlot {
     Bag(usize),
     RotateYaw(f32),
     OpenTree,
+    /// Local mod (VISION 8.25): sort the bag.
+    SortBag,
     Close,
 }
 
@@ -157,6 +159,11 @@ pub(super) fn sheet_clicks(
             }
             SheetSlot::OpenTree if left && *inter == Interaction::Pressed => {
                 next.set(Phase::SkillTree);
+            }
+            SheetSlot::SortBag if left && *inter == Interaction::Pressed => {
+                run.sort_bag();
+                state.notice = "Bag sorted: best first.".into();
+                state.dirty = true;
             }
             SheetSlot::RotateYaw(delta) if left && *inter == Interaction::Pressed => {
                 preview.yaw += delta;
@@ -908,6 +915,28 @@ pub(super) fn build_sheet(
                         .with_children(|bh| {
                             bh.spawn((
                                 Text::new("BACKPACK (Click: Equip / Socket Gem  •  Right-Click: Sell)"),
+                                TextFont {
+                                    font: font.clone(),
+                                    font_size: 11.0,
+                                    ..default()
+                                },
+                                TextColor(GOLD),
+                            ));
+                            // Local mod (VISION 8.25): one click puts the best on top.
+                            bh.spawn((
+                                Button,
+                                SheetSlot::SortBag,
+                                Node {
+                                    padding: UiRect::axes(Val::Px(8.0), Val::Px(2.0)),
+                                    border: UiRect::all(Val::Px(1.0)),
+                                    border_radius: BorderRadius::all(Val::Px(3.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgba(0.16, 0.12, 0.06, 0.95)),
+                                BorderColor::all(GOLD),
+                            ))
+                            .with_child((
+                                Text::new("Sort"),
                                 TextFont {
                                     font: font.clone(),
                                     font_size: 11.0,

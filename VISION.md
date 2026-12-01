@@ -772,3 +772,9 @@ A death should teach. The hero remembers the last blow (who, which move, how har
 `Run::last_hit`, set by attacks, slams, charges and the boss's fire), and the death screen's line
 reads "Killed by Hogger's slam (329 damage). Step out of the circle while a boss winds up.": one
 tip per move (slam, charge, fire, plain attacks).
+
+### 8.25 Bag Sort  **[shipped]** (`Run::sort_bag`)
+
+Denser roads fill the 24-slot bag fast. A **Sort** button on the character screen's backpack
+header orders it best first: gear by rarity (uniques first) then item level, then skills, then
+support gems; empty slots last. A unit test checks nothing is lost and the order holds.

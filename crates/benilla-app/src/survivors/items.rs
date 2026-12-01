@@ -622,6 +622,26 @@ impl Run {
     }
 
     /// Right click on a bag item: sell it for gold.
+    /// Local mod (VISION 8.25): order the bag best first: gear by rarity (uniques first) then
+    /// item level, then skills, then support gems; empty slots last.
+    pub(super) fn sort_bag(&mut self) {
+        let rank = |it: &Item| {
+            let kind = match it.kind {
+                ItemKind::Gear(_) => 0,
+                ItemKind::Skill(_) => 1,
+                ItemKind::Support(_) => 2,
+            };
+            let rarity = Rarity::ALL.iter().position(|r| *r == it.rarity).unwrap_or(0);
+            (kind, std::cmp::Reverse(rarity), std::cmp::Reverse(it.item_level), it.name.clone())
+        };
+        let mut items: Vec<Item> = self.inv.bag.iter_mut().filter_map(Option::take).collect();
+        items.sort_by_key(|it| rank(it));
+        for (slot, it) in self.inv.bag.iter_mut().zip(items.into_iter().map(Some).chain(std::iter::repeat(None))) {
+            *slot = it;
+        }
+        self.version += 1;
+    }
+
     pub(super) fn sell(&mut self, i: usize) -> Option<u32> {
         let item = self.inv.bag.get_mut(i).and_then(Option::take)?;
         let v = item.value();
@@ -2045,5 +2065,26 @@ mod signature_tests {
             }
         }
         assert!(roll_named_unique(&mut rng, "Nope", 1).is_none());
+    }
+}
+
+#[cfg(test)]
+mod sort_tests {
+    use super::*;
+
+    #[test]
+    fn sorting_puts_the_best_first_and_gaps_last() {
+        let mut rng = Rng::default();
+        let mut run = Run::default();
+        run.inv.bag = vec![None; BAG_SLOTS];
+        run.inv.bag[5] = Some(Item::support(super::super::gems::ALL_SUPPORTS[0]));
+        run.inv.bag[9] = Some(roll_gear_for_level(&mut rng, 4, Slot::Feet, 0, Rarity::Uncommon));
+        run.inv.bag[2] = Some(roll_gear_for_level(&mut rng, 9, Slot::Head, 0, Rarity::Epic));
+        let count = run.inv.bag.iter().flatten().count();
+        run.sort_bag();
+        assert_eq!(run.inv.bag.iter().flatten().count(), count, "nothing lost");
+        assert_eq!(run.inv.bag[0].as_ref().unwrap().rarity, Rarity::Epic);
+        assert!(matches!(run.inv.bag[2].as_ref().unwrap().kind, ItemKind::Support(_)));
+        assert!(run.inv.bag[3..].iter().all(Option::is_none));
     }
 }

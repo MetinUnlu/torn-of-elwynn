@@ -17,7 +17,7 @@ use super::items::GroundItem;
 use super::layout::ZoneLayouts;
 use super::town::ExitPortal;
 use super::units::flat;
-use super::{AreaMode, Phase, Run, Selection};
+use super::{AreaMode, Phase, Rng, Run, Selection};
 
 const PANEL: Color = Color::srgba(0.07, 0.045, 0.03, 0.97);
 const ROW: Color = Color::srgba(0.16, 0.09, 0.05, 0.95);
@@ -105,6 +105,8 @@ pub(super) enum WaypointAction {
     Locked(usize),
     /// Show cycle `c`.
     Cycle(usize),
+    /// Toggle corrupting the next map (VISION 8.19).
+    Corrupt,
     Close,
 }
 
@@ -112,6 +114,8 @@ pub(super) enum WaypointAction {
 #[derive(Resource, Default)]
 pub(super) struct DeviceState {
     pub cycle: usize,
+    /// Corrupt the next map picked: one more random modifier for more magic find.
+    pub corrupt: bool,
 }
 
 pub(super) fn setup_waypoints(mut commands: Commands) {
@@ -189,7 +193,7 @@ pub(super) fn build_waypoints(
         *built = None;
         return;
     }
-    let stamp = (run.version, device.cycle, zones.0.is_some());
+    let stamp = (run.version + u32::from(device.corrupt) * 1_000_000, device.cycle, zones.0.is_some());
     if *built == Some(stamp) {
         return;
     }
@@ -303,6 +307,22 @@ pub(super) fn build_waypoints(
                     row(panel, f, WaypointAction::Locked(k), &title, &sub, RED, true);
                 }
             }
+            row(
+                panel,
+                f,
+                WaypointAction::Corrupt,
+                if device.corrupt {
+                    "[x] Corrupt the next map"
+                } else {
+                    "[ ] Corrupt the next map"
+                },
+                &format!(
+                    "One more random modifier, +{:.0}% magic find. Click to toggle.",
+                    super::enemies::CORRUPTION_MF * 100.0
+                ),
+                if device.corrupt { RED } else { DIM },
+                !device.corrupt,
+            );
             panel.spawn(hud::text_bundle(
                 f,
                 format!(
@@ -385,7 +405,7 @@ pub(super) fn waypoint_clicks(
     phase: Res<State<Phase>>,
     mut next: ResMut<NextState<Phase>>,
     mouse: Res<ButtonInput<MouseButton>>,
-    mut run: ResMut<Run>,
+    (mut run, mut rng): (ResMut<Run>, ResMut<Rng>),
     mut device: ResMut<DeviceState>,
     mut selection: ResMut<Selection>,
     layouts: Res<ZoneLayouts>,
@@ -405,6 +425,10 @@ pub(super) fn waypoint_clicks(
     let stage = selection.stage.min(data::MAPS.len() - 1);
     match action {
         WaypointAction::Close => next.set(Phase::Playing),
+        WaypointAction::Corrupt => {
+            device.corrupt = !device.corrupt;
+            run.version += 1;
+        }
         WaypointAction::Cycle(c) => {
             if cycle_open(&run, c) {
                 device.cycle = c;
@@ -456,6 +480,17 @@ pub(super) fn waypoint_clicks(
             run.return_point = None;
             run.pending_return = None;
             run.tier = tier;
+            // A corruption adds one modifier the tier does not already roll.
+            run.corruption = None;
+            if device.corrupt {
+                let have = super::enemies::tier_mods(tier);
+                let free: Vec<usize> =
+                    (0..super::enemies::TIER_MODS.len()).filter(|m| !have.contains(m)).collect();
+                if !free.is_empty() {
+                    run.corruption = Some(free[rng.index(free.len())] as u8);
+                }
+                device.corrupt = false;
+            }
             run.area = AreaMode::Road { tier };
             if i == stage {
                 let Ok((mut tf, mut hm)) = hero_q.single_mut() else { return };

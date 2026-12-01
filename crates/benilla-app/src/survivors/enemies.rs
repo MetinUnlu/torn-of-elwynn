@@ -295,7 +295,33 @@ pub(super) fn tier_mods(tier: u32) -> Vec<usize> {
     out
 }
 
+/// Local mod (VISION 8.19): the modifiers of the map being played: the tier's own, plus the one a
+/// corruption added (if it is not already among them).
+pub(super) fn map_mods(run: &Run) -> Vec<usize> {
+    let mut out = tier_mods(run.tier);
+    if let Some(c) = run.corruption.map(usize::from) {
+        if c < TIER_MODS.len() && !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Extra magic find a corrupted map pays for its added danger.
+pub(super) const CORRUPTION_MF: f32 = 0.30;
+
+/// [`tier_effect`] for the map being played, corruption included.
+pub(super) fn map_effect(run: &Run) -> (f32, f32, f32, usize, f32) {
+    let mf = if run.corruption.is_some() { CORRUPTION_MF } else { 0.0 };
+    let e = map_mods(run)
+        .into_iter()
+        .map(|k| TIER_MODS[k])
+        .fold((1.0, 1.0, 1.0, 0, 0.0), |a, m| (a.0 * m.1, a.1 * m.2, a.2 * m.3, a.3 + m.4, a.4 + m.5));
+    (e.0, e.1, e.2, e.3, e.4 + mf)
+}
+
 /// Local mod: the product of a tier's modifiers, `(hp, damage, speed, extra members, magic find)`.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn tier_effect(tier: u32) -> (f32, f32, f32, usize, f32) {
     tier_mods(tier)
         .into_iter()
@@ -379,7 +405,7 @@ pub(super) fn spawn_enemy_ex(
     // a little harder overall, so a geared hero still has to respect a pack.
     let catch_hp = 1.0 + HP_PER_HERO_LEVEL * run.level.saturating_sub(1) as f32;
     let catch_dmg = (1.0 + DMG_PER_HERO_LEVEL * run.level.saturating_sub(1) as f32) * DAMAGE_BUMP;
-    let (t_hp, t_dmg, t_speed, _, _) = tier_effect(run.tier);
+    let (t_hp, t_dmg, t_speed, _, _) = map_effect(run);
     let hp = def.hp * scale * lv_mult * c_hp * catch_hp * HP_BUMP * t_hp * hp_mult;
     commands.entity(e).insert((
         Enemy {
@@ -665,7 +691,7 @@ pub(super) fn spawn_enemies(
 
         spawner.packs.clear();
         // Local mod (VISION 8.3): a continuous flow of groups instead of evenly spaced camps.
-        for g in plan_groups(total_len, tier_effect(run.tier).3, &mut rng) {
+        for g in plan_groups(total_len, map_effect(&run).3, &mut rng) {
             let (base, dir) = sample_at(g.at);
             let perp = Vec3::new(-dir.z, 0.0, dir.x);
             spawner.packs.push(RoadPack {
@@ -1402,6 +1428,13 @@ mod tier_mod_tests {
         assert_eq!(tier_mods(5).len(), 2);
         assert_eq!(tier_mods(30).len(), 3, "capped at three");
         assert_eq!(tier_mods(7), tier_mods(7), "a tier always rolls the same");
+        let mut run = Run::default();
+        run.tier = 4;
+        let plain = map_effect(&run);
+        run.corruption = Some(3);
+        let corrupt = map_effect(&run);
+        assert!(map_mods(&run).contains(&3), "the corruption joins the tier's modifiers");
+        assert!(corrupt.4 >= plain.4 + CORRUPTION_MF - 1e-6, "and pays magic find");
         let (hp, dmg, speed, extra, mf) = tier_effect(8);
         assert!(hp >= 1.0 && dmg >= 1.0 && speed >= 1.0 && mf > 0.0);
         let _ = extra;

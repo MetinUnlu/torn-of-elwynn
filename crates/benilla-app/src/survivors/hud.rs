@@ -1476,8 +1476,8 @@ pub(super) fn refresh_hud(
                     format!("Boss: {dist} yd {dir}")
                 },
             );
-            // Local mod: the tier's map modifiers, if any.
-            let mods: Vec<&str> = super::enemies::tier_mods(tier)
+            // Local mod: the map's modifiers (a corruption included), if any.
+            let mods: Vec<&str> = super::enemies::map_mods(&run)
                 .into_iter()
                 .map(|k| super::enemies::TIER_MODS[k].0)
                 .collect();

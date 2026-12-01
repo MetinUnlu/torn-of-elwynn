@@ -574,6 +574,8 @@ pub(super) struct Run {
     pub return_stage: usize,
     pub go_home: bool,
     pub pending_return: Option<Vec3>,
+    /// Local mod (VISION 8.19): the extra modifier a corrupted map carries ([`enemies::TIER_MODS`]).
+    pub corruption: Option<u8>,
 }
 
 impl Default for Run {
@@ -636,6 +638,7 @@ impl Default for Run {
             return_stage: 0,
             go_home: false,
             pending_return: None,
+            corruption: None,
             road_boss_slain: false,
         }
     }

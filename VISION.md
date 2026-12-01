@@ -683,3 +683,16 @@ and its roster by minutes played (`run.elapsed` against the old 15-minute run), 
 climbing forever in a session. `enemies::map_clock` now feeds those same curves from the tier:
 tier 1 is the old minute zero, tier 18 the old fifteenth minute. An hour in town no longer
 hardens Elwynn; Hell maps bring the zone's toughest monster types.
+
+### 8.19 Corrupted Maps (risk for reward)  **[shipped]** (`waypoint.rs`, `enemies::map_effect`)
+
+**Why.** PoE's best decisions happen at the map device: how much danger to buy for how much loot.
+A toggle on the device makes every map a small bet.
+
+**Rules.** The device has a "Corrupt the next map" toggle. The next map picked gets one more
+modifier, drawn from those its tier does not already roll (Swift, Brutal, Hardy, Swarming, Rich,
+Savage), and +30% magic find on top of the modifiers' own. The toggle resets after use, so it is
+always a fresh choice. The road HUD lists the corruption with the tier's own modifiers.
+`enemies::map_mods` / `map_effect` are the single source for a map's modifiers; spawning, pack
+sizes, drops and the HUD read them. A unit test checks that the corruption joins the modifiers
+and pays its magic find.

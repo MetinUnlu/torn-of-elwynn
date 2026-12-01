@@ -1603,7 +1603,7 @@ pub(super) fn drop_items(
 ) {
     let ilvl = drop_ilvl(run.level, run.tier, run.monster_level_offset, false);
     // Local mod: a tier's map modifiers add magic find on top of the hero's.
-    let mf = run.stats().magic_find + super::enemies::tier_effect(run.tier).4;
+    let mf = run.stats().magic_find + super::enemies::map_effect(&run).4;
     for d in drops.read() {
         // Local mod: champions drop gear four times as often, and better.
         let mf = if d.champion { mf + 0.5 } else { mf };

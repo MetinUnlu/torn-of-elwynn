@@ -308,7 +308,7 @@ pub(super) fn road_events(
                 let t = t - dt;
                 if n < 2 && t <= 0.0 {
                     let count = if n == 0 { 6 } else { 8 };
-                    let pool = data::wave_pool(run.elapsed, roster.enemies.len());
+                    let pool = data::wave_pool(super::enemies::map_clock(&run), roster.enemies.len());
                     let champ_at = rng.index(count);
                     for m in 0..count {
                         let a = m as f32 / count as f32 * std::f32::consts::TAU + rng.range(0.0, 0.4);

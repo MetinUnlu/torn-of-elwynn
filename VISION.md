@@ -677,3 +677,9 @@ starts in Goldshire. A unit test checks map tiers, unlock order, cycle unlocks a
 (`items::drop_ilvl`), bosses three more: a Nightmare map drops items 12-22 levels above the hero,
 Hell 24-34, so the T1 affixes (item level 36) are Hell's prize. The device shows each map's
 modifiers and its item-level bonus.
+
+**Difficulty follows the map, not the clock.** The survivor game scaled monster health, damage
+and its roster by minutes played (`run.elapsed` against the old 15-minute run), which kept
+climbing forever in a session. `enemies::map_clock` now feeds those same curves from the tier:
+tier 1 is the old minute zero, tier 18 the old fifteenth minute. An hour in town no longer
+hardens Elwynn; Hell maps bring the zone's toughest monster types.

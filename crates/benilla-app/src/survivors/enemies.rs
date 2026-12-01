@@ -311,6 +311,14 @@ const DMG_PER_HERO_LEVEL: f32 = 0.06;
 const DAMAGE_BUMP: f32 = 3.0;
 const HP_BUMP: f32 = 4.0;
 
+/// Local mod (VISION 8.18): the survivor game's run clock, now driven by the map tier instead of
+/// the wall clock: monster health, damage and which monsters of the zone's roster appear follow
+/// the map (tier 1 = the start of the old 15-minute run, tier 18 = its end), so an hour spent in
+/// town or on easy maps never makes Elwynn harder.
+pub(super) fn map_clock(run: &Run) -> f32 {
+    (run.tier.max(1) - 1) as f32 / 17.0 * data::VICTORY_SECS
+}
+
 pub(super) fn champion_name(champion: u8) -> Option<&'static str> {
     CHAMPION_AFFIXES
         .get(usize::from(champion).checked_sub(1)?)
@@ -348,7 +356,7 @@ pub(super) fn spawn_enemy_ex(
         .and_then(|i| CHAMPION_AFFIXES.get(i))
         .copied()
         .unwrap_or(("", 1.0, 1.0, 1.0, 1.0));
-    let scale = data::hp_scale(run.elapsed);
+    let scale = data::hp_scale(map_clock(&run));
     let lv_mult = run_stat_mult(run);
     let level = effective_level_for_run(def.level, run);
     let serial = run.guid();
@@ -379,7 +387,7 @@ pub(super) fn spawn_enemy_ex(
             hp,
             max_hp: hp,
             speed: def.speed * c_speed * t_speed,
-            damage: def.damage * data::damage_scale(run.elapsed) * lv_mult * c_dmg * catch_dmg * t_dmg,
+            damage: def.damage * data::damage_scale(map_clock(&run)) * lv_mult * c_dmg * catch_dmg * t_dmg,
             radius: radius_for(def) * c_size,
             xp: if champion > 0 { def.xp * 2 } else { def.xp },
             boss,
@@ -678,7 +686,7 @@ pub(super) fn spawn_enemies(
     }
 
     // Stream packs within 85 yd of the hero once their ground terrain is loaded.
-    let pool = data::wave_pool(run.elapsed, roster.enemies.len());
+    let pool = data::wave_pool(map_clock(&run), roster.enemies.len());
     let mut materialized = 0usize;
     let sp = &mut *spawner;
     for pack in &mut sp.packs {
@@ -754,7 +762,7 @@ pub(super) fn spawn_enemies(
             .map(|(e, tf)| (e.def.name, e.camp, tf.translation));
         if let Some((name, camp, at)) = hurt {
             spawner.boss_summoned = true;
-            let pool = data::wave_pool(run.elapsed, roster.enemies.len());
+            let pool = data::wave_pool(map_clock(&run), roster.enemies.len());
             for k in 0..4 {
                 let a = k as f32 * std::f32::consts::FRAC_PI_2 + 0.4;
                 let p = at + Vec3::new(a.cos(), 0.0, a.sin()) * 4.0;
@@ -1204,8 +1212,8 @@ pub(super) fn rescale_live_enemies(
     run: &Run,
     enemies: &mut Query<(&mut Enemy, &mut ObjectStore)>,
 ) {
-    let hp_scale = data::hp_scale(run.elapsed);
-    let dmg_scale = data::damage_scale(run.elapsed);
+    let hp_scale = data::hp_scale(map_clock(&run));
+    let dmg_scale = data::damage_scale(map_clock(&run));
     let lv_mult = run_stat_mult(run);
     for (mut e, mut store) in enemies.iter_mut() {
         if e.dead {
@@ -1478,6 +1486,18 @@ pub(super) fn foe_labels(
 #[cfg(test)]
 mod density_tests {
     use super::*;
+
+    #[test]
+    fn the_map_tier_not_the_clock_drives_difficulty() {
+        let mut run = Run::default();
+        run.tier = 1;
+        run.elapsed = 3600.0;
+        assert_eq!(map_clock(&run), 0.0, "an hour of play does not harden a tier-1 map");
+        run.tier = 18;
+        assert!((map_clock(&run) - data::VICTORY_SECS).abs() < 1e-3);
+        run.tier = 7;
+        assert!(data::hp_scale(map_clock(&run)) > 1.0 && data::hp_scale(map_clock(&run)) < 1.75);
+    }
 
     #[test]
     fn road_flow_is_dense_with_blobs_elites_and_breathers() {

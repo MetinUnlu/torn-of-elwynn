@@ -574,6 +574,12 @@ pub(super) fn gamble(rng: &mut Rng, slot: Slot, ilvl: u32) -> Item {
     items::roll_gear_for_level(rng, ilvl, slot, base, rarity)
 }
 
+/// Local mod (VISION 8.30): Marcus's price for an alchemical reagent: a gold sink that grows with
+/// the tier, cheaper than hunting champions early, a real choice late.
+pub(super) fn reagent_price(tier: u32) -> u32 {
+    200 + 25 * tier.max(1)
+}
+
 /// Local mod: Brother Sammuel's price to forget every passive.
 pub(super) fn respec_cost(run: &Run) -> u32 {
     20 * run.level.max(1)
@@ -733,6 +739,8 @@ pub(super) enum MerchantAction {
     /// Local mod (VISION 8.9): gamble a hidden piece for one slot.
     GambleSlot(usize),
     BuyBack(usize),
+    /// Local mod (VISION 8.30): a random potion mod, for gold.
+    BuyReagent,
     SellCommons,
     FullHeal,
     Close,
@@ -892,6 +900,16 @@ pub(super) fn merchant_clicks(
                 }
             },
         },
+        MerchantAction::BuyReagent if is_left => {
+            let price = reagent_price(run.tier);
+            if run.gold < price {
+                Some(format!("Need {price} gold for a reagent"))
+            } else {
+                run.gold -= price;
+                let seed = rng.index(256) as u8;
+                Some(super::potions::apply_reagent(&mut run, seed))
+            }
+        }
         MerchantAction::GambleSlot(s) if is_left => {
             if run.gold < GAMBLE_COST {
                 Some(format!("Need {GAMBLE_COST} gold to gamble"))
@@ -1187,6 +1205,13 @@ pub(super) fn build_merchant(
                     .with_children(|btns| {
                         shop_btn(btns, f, MerchantAction::Restock, &format!("Restock ({RESTOCK_COST}g)"), Color::WHITE);
                         shop_btn(btns, f, MerchantAction::FullHeal, "Heal (Free)", GREEN);
+                        shop_btn(
+                            btns,
+                            f,
+                            MerchantAction::BuyReagent,
+                            &format!("Potion Reagent ({}g)", reagent_price(run.tier)),
+                            Color::srgb(0.45, 1.0, 0.55),
+                        );
                     });
                     // Local mod (VISION 8.9): gamble by slot, 2% unique.
                     col.spawn(hud::text_bundle(

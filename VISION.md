@@ -805,3 +805,10 @@ overwrite a character.
 With three moves and an enrage, a boss fight needs a clock. While the road's boss is awake, a
 wide bar at the top centre shows its name and health in percent; below 30% the bar turns
 orange-red and reads "ENRAGED". It hides when the boss dies or the hero leaves.
+
+### 8.30 Reagents at the Quartermaster  **[shipped]** (`town::reagent_price`)
+
+Gold piles up once gear is good; an ARPG needs sinks that still feel like progress. Marcus sells
+an alchemical reagent for `200 + 25 x tier` gold, applied at once like a dropped one (a random mod
+on a random belt potion, replacing what it had). It turns spare gold into potion upgrades and
+lets a player chase a Seething Healing Potion without waiting on boss drops.

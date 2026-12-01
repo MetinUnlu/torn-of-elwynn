@@ -784,3 +784,11 @@ support gems; empty slots last. A unit test checks nothing is lost and the order
 Higher tiers should feel *different*, not only bigger numbers: the share of groups led by a
 champion grows from 20% at tier 1 by 1.5% per tier to at most 45% (Hell maps are full of named
 threats), and strongbox waves gain one monster per cycle (Nightmare 7 and 9, Hell 8 and 10, ...).
+
+### 8.27 Stash: Deposit All, and a lost-item fix  **[shipped]** (`town::Stash`)
+
+The stash gained a **Deposit All** button (the whole bag in one click, stopping when the stash is
+full; whatever does not fit stays in the bag). Found while adding it: storing one item into a
+full stash used to take it out of the bag and then drop it; the stash now checks for room first
+and puts the item back if anything fails. A unit test fills the stash to two free slots and checks
+nothing is lost.

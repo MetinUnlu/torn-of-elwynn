@@ -98,6 +98,30 @@ impl Stash {
         true
     }
 
+    /// Local mod: whether the stash has a free slot.
+    pub(super) fn has_room(&self) -> bool {
+        self.slots.len() < STASH_SLOTS || self.slots.iter().any(Option::is_none)
+    }
+
+    /// Local mod (VISION 8.27): move every bag item into the stash while it has room; returns how
+    /// many moved (the rest stay in the bag, never lost).
+    pub(super) fn deposit_all(&mut self, bag: &mut [Option<Item>]) -> usize {
+        let mut moved = 0;
+        for slot in bag.iter_mut() {
+            if slot.is_none() || !self.has_room() {
+                continue;
+            }
+            if let Some(it) = slot.take() {
+                if self.deposit(it.clone()) {
+                    moved += 1;
+                } else {
+                    *slot = Some(it);
+                }
+            }
+        }
+        moved
+    }
+
     pub(super) fn withdraw(&mut self, idx: usize) -> Option<Item> {
         let it = self.slots.get_mut(idx).and_then(Option::take)?;
         self.version += 1;
@@ -718,6 +742,8 @@ pub(super) enum MerchantAction {
 pub(super) enum StashAction {
     Withdraw(usize),
     Deposit(usize),
+    /// Local mod (VISION 8.27): move the whole bag into the stash.
+    DepositAll,
     Close,
 }
 
@@ -974,16 +1000,31 @@ pub(super) fn stash_clicks(
             }
         }
         StashAction::Deposit(i) => {
-            if let Some(it) = run.inv.bag.get_mut(i).and_then(Option::take) {
+            // Local mod: check for room first; a full stash used to swallow the item.
+            if !stash.has_room() {
+                Some("Stash is full!".into())
+            } else if let Some(it) = run.inv.bag.get_mut(i).and_then(Option::take) {
                 let name = items::item_name(&it, spells.as_deref());
-                if stash.deposit(it) {
+                if stash.deposit(it.clone()) {
                     Some(format!("Stored {name} in Stash"))
                 } else {
+                    run.inv.bag[i] = Some(it);
                     Some("Stash is full!".into())
                 }
             } else {
                 None
             }
+        }
+        StashAction::DepositAll => {
+            let r = &mut *run;
+            let moved = stash.deposit_all(&mut r.inv.bag);
+            r.version += 1;
+            let left = r.inv.bag.iter().flatten().count();
+            Some(if left > 0 {
+                format!("Stored {moved} items; the stash is full ({left} stay in your bag)")
+            } else {
+                format!("Stored {moved} items in the Stash")
+            })
         }
         StashAction::Close => {
             next.set(Phase::Playing);
@@ -1435,6 +1476,23 @@ pub(super) fn build_stash(
                     });
                     col.spawn((
                         Button,
+                        StashAction::DepositAll,
+                        Node {
+                            align_self: AlignSelf::FlexEnd,
+                            margin: UiRect::top(Val::Px(8.0)),
+                            padding: UiRect::axes(Val::Px(14.0), Val::Px(5.0)),
+                            border: UiRect::all(Val::Px(1.0)),
+                            border_radius: BorderRadius::all(Val::Px(3.0)),
+                            ..default()
+                        },
+                        BackgroundColor(BTN_BG),
+                        BorderColor::all(EDGE),
+                    ))
+                    .with_children(|c| {
+                        c.spawn(hud::text_bundle(f, "Deposit All", 12.0, hud::GOLD_TONE));
+                    });
+                    col.spawn((
+                        Button,
                         StashAction::Close,
                         Node {
                             align_self: AlignSelf::FlexEnd,
@@ -1778,6 +1836,21 @@ mod tests {
             let g = gamble(&mut rng, Slot::Ring, 10);
             assert_eq!(g.kind, ItemKind::Gear(Slot::Ring));
         }
+    }
+
+    #[test]
+    fn deposit_all_never_loses_an_item() {
+        let mut rng = Rng::default();
+        let mut stash = Stash::default();
+        for _ in 0..(STASH_SLOTS - 2) {
+            assert!(stash.deposit(items::roll_gear_for_level(&mut rng, 3, Slot::Feet, 0, Rarity::Rare)));
+        }
+        let mut bag: Vec<Option<Item>> = (0..5)
+            .map(|_| Some(items::roll_gear_for_level(&mut rng, 3, Slot::Head, 0, Rarity::Rare)))
+            .collect();
+        assert_eq!(stash.deposit_all(&mut bag), 2, "only two slots were free");
+        assert_eq!(bag.iter().flatten().count(), 3, "the rest stay in the bag");
+        assert!(!stash.has_room());
     }
 
     #[test]

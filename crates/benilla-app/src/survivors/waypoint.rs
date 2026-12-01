@@ -40,6 +40,42 @@ pub(super) const ATLAS_PATH: [&str; 6] = [
 ];
 /// The three passes over the maps.
 pub(super) const CYCLES: [&str; 3] = ["Normal", "Nightmare", "Hell"];
+
+/// Local mod (VISION 8.21): a cycle's name; past Hell the cycles go on forever as Torment I, II...
+pub(super) fn cycle_name(c: usize) -> String {
+    match CYCLES.get(c) {
+        Some(n) => (*n).to_string(),
+        None => format!("Torment {}", roman(c + 1 - CYCLES.len())),
+    }
+}
+
+/// Roman numerals for the Torment levels (plain digits past 39).
+fn roman(n: usize) -> String {
+    if n == 0 || n > 39 {
+        return n.to_string();
+    }
+    let tens = ["", "X", "XX", "XXX"][n / 10];
+    let ones = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"][n % 10];
+    format!("{tens}{ones}")
+}
+
+/// The highest cycle open to the hero.
+pub(super) fn top_cycle(run: &Run) -> usize {
+    (max_cleared(run) / MAPS_PER_CYCLE) as usize
+}
+
+/// The cycle tabs the device shows: Normal, Nightmare and Hell always, then the highest open
+/// Torment and the one after it (locked), so the row never grows past five.
+pub(super) fn shown_cycles(run: &Run) -> Vec<usize> {
+    let top = top_cycle(run);
+    let mut out: Vec<usize> = (0..CYCLES.len()).collect();
+    for c in [top, top + 1] {
+        if c >= CYCLES.len() && !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    out
+}
 const MAPS_PER_CYCLE: u32 = ATLAS_PATH.len() as u32;
 
 /// The tier of map `k` (0-based, campaign order) in cycle `c` (0 Normal, 1 Nightmare, 2 Hell).
@@ -188,7 +224,7 @@ pub(super) fn build_waypoints(
     if !on {
         // Next time it opens on the cycle the hero is working through.
         if built.is_some() {
-            device.cycle = ((max_cleared(&run) / MAPS_PER_CYCLE) as usize).min(CYCLES.len() - 1);
+            device.cycle = top_cycle(&run);
         }
         *built = None;
         return;
@@ -250,7 +286,8 @@ pub(super) fn build_waypoints(
                     ..default()
                 })
                 .with_children(|tabs| {
-                    for (c, name) in CYCLES.iter().enumerate() {
+                    for c in shown_cycles(&run) {
+                        let name = cycle_name(c);
                         let open = cycle_open(&run, c);
                         let col = if c == cycle { GOLD } else if open { Color::WHITE } else { DIM };
                         let label = if open {
@@ -434,7 +471,7 @@ pub(super) fn waypoint_clicks(
                 device.cycle = c;
             } else {
                 run.banner = Some((
-                    format!("{} opens once all six {} maps are cleared.", CYCLES[c], CYCLES[c - 1]),
+                    format!("{} opens once all six {} maps are cleared.", cycle_name(c), cycle_name(c - 1)),
                     2.5,
                 ));
             }
@@ -501,7 +538,7 @@ pub(super) fn waypoint_clicks(
                 selection.stage = i;
                 selection.version += 1;
                 run.banner = Some((
-                    format!("{} {} - Tier {tier}: follow the road, slay the boss.", CYCLES[device.cycle], data::MAPS[i].name),
+                    format!("{} {} - Tier {tier}: follow the road, slay the boss.", cycle_name(device.cycle), data::MAPS[i].name),
                     4.0,
                 ));
             }
@@ -600,6 +637,23 @@ pub(super) fn track_atlas(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn torment_goes_on_forever() {
+        assert_eq!(cycle_name(2), "Hell");
+        assert_eq!(cycle_name(3), "Torment I");
+        assert_eq!(cycle_name(6), "Torment IV");
+        assert_eq!(cycle_name(16), "Torment XIV");
+        assert_eq!(map_tier(0, 3), 19);
+        let mut run = Run::default();
+        run.zone_best = vec![0; data::MAPS.len()];
+        run.zone_best[zone_of(5).unwrap()] = 18;
+        assert!(cycle_open(&run, 3) && !cycle_open(&run, 4));
+        assert_eq!(shown_cycles(&run), vec![0, 1, 2, 3, 4]);
+        run.zone_best[zone_of(5).unwrap()] = 60;
+        assert_eq!(shown_cycles(&run), vec![0, 1, 2, 10, 11]);
+        assert!(stars(&run, zone_of(5).unwrap()) <= 3, "stars stop at Hell");
+    }
 
     #[test]
     fn clear_summary_helpers() {

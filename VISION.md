@@ -723,3 +723,15 @@ tier you have never beaten.
 is picked at the device). The **first clear** of a map at a tier pays a bonus on top of the boss's
 own drops: one more boss-grade treasure at the hero's feet and `50 x tier` gold, with a banner.
 Replaying a cleared map pays only its normal loot, so pushing new tiers is always the better deal.
+
+### 8.21 Torment: the Endless Endgame  **[shipped]** (`waypoint.rs`)
+
+**Why.** An ARPG's last cycle must not be a wall. Diablo's Torment levels and PoE's map tiers keep
+a reason to push forever: a harder map always exists, and it always drops better items.
+
+**Rules.** Clearing all six Hell maps opens **Torment I** (tiers 19-24), and every cycle after
+opens the next (Torment II 25-30, III 31-36, ...). Nothing caps: monster health and damage keep
+climbing past the old fifteen-minute curve (`enemies::map_clock` goes beyond it), item level
+keeps rising by two per tier, and every map keeps three modifiers plus an optional corruption.
+The device shows Normal, Nightmare and Hell, then the highest open Torment and the next (locked)
+one, so the tab row stays short. Stars stop at Hell (18 in all): Torment's reward is the loot.

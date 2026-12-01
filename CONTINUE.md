@@ -43,6 +43,8 @@ a fresh character can only travel to Elwynn (and its own start zone) until Elwyn
 - **Corrupted maps**: a toggle on the device adds one modifier for +30% magic find. VISION 8.19.
 - Loot filter mode and the return point are saved.
 - **Map completion**: summary banner and a first-clear bonus. VISION 8.20.
+- **Torment**: endless cycles after Hell (Torment I, II, ... six tiers each). VISION 8.21.
+- **Tree third growth**: ~980 nodes. VISION 8.10.
 - **Potion reagents**: bosses/champions drop reagents that mod a belt potion (Enduring, Ample,
   Concentrated, Seething). VISION 8.11.
 - First things to playtest: travel to Westfall through the device and back with `T`; a boss fight

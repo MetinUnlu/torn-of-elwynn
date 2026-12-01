@@ -905,13 +905,15 @@ pub(super) fn apply_hits(
             if en.area_boss {
                 run.bosses += 1;
                 run.road_boss_slain = true;
+                // Local mod (VISION 8.20): the map's summary; the exit portal leads home.
                 run.banner = Some((
                     format!(
-                        "{} slain! Step into the Portal ahead for Tier {} (or press T to Recall)",
+                        "{} slain! Map cleared in {} with {} kills. The portal ahead leads home.",
                         en.def.name,
-                        run.tier + 1
+                        super::waypoint::clock(run.elapsed - run.map_started),
+                        run.kills.saturating_sub(run.map_kills)
                     ),
-                    4.5,
+                    5.0,
                 ));
             }
         };

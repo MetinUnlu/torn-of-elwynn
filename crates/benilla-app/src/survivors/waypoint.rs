@@ -10,7 +10,7 @@ use benilla_world::world_point::WorldPoint;
 use bevy::prelude::*;
 
 use super::data;
-use super::enemies::{Dying, Enemy, Gem};
+use super::enemies::{Dying, Enemy, Gem, Loot};
 use super::hero::Hero;
 use super::hud::{self, HudFont};
 use super::items::GroundItem;
@@ -480,6 +480,8 @@ pub(super) fn waypoint_clicks(
             run.return_point = None;
             run.pending_return = None;
             run.tier = tier;
+            run.map_started = run.elapsed;
+            run.map_kills = run.kills;
             // A corruption adds one modifier the tier does not already roll.
             run.corruption = None;
             if device.corrupt {
@@ -533,9 +535,26 @@ pub(super) fn go_home(
     }
 }
 
+/// `m:ss` for a span of seconds.
+pub(super) fn clock(secs: f32) -> String {
+    let s = secs.max(0.0) as u32;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+/// Gold for the first clear of a map at a tier.
+pub(super) fn first_clear_gold(tier: u32) -> u32 {
+    50 * tier.max(1)
+}
+
 /// Record a fallen road boss and the zone the hero stands in; pay out new stars (one passive
-/// point each; magic find is read from the star count in `Run::stats`).
-pub(super) fn track_atlas(selection: Res<Selection>, mut run: ResMut<Run>) {
+/// point each; magic find is read from the star count in `Run::stats`). The first clear of a
+/// map at a tier pays a bonus: boss-grade treasure at the hero's feet and gold (VISION 8.20).
+pub(super) fn track_atlas(
+    selection: Res<Selection>,
+    mut run: ResMut<Run>,
+    mut loot: MessageWriter<Loot>,
+    hero: Query<&Transform, With<Hero>>,
+) {
     let stage = selection.stage.min(data::MAPS.len() - 1);
     if run.zone_best.len() < data::MAPS.len() {
         run.zone_best.resize(data::MAPS.len(), 0);
@@ -546,6 +565,20 @@ pub(super) fn track_atlas(selection: Res<Selection>, mut run: ResMut<Run>) {
     }
     if run.road_boss_slain && run.zone_best[stage] < run.tier {
         run.zone_best[stage] = run.tier;
+        let gold = first_clear_gold(run.tier);
+        run.gold += gold;
+        if let Ok(tf) = hero.single() {
+            loot.write(Loot { pos: tf.translation + Vec3::X * 1.5, xp: 0, boss: true, champion: true });
+        }
+        run.banner = Some((
+            format!(
+                "First clear of {} Tier {}! Bonus treasure and {gold} gold.",
+                data::MAPS[stage].name,
+                run.tier
+            ),
+            4.0,
+        ));
+        run.version += 1;
     }
     let total = total_stars(&run);
     if total > run.stars_claimed {
@@ -567,6 +600,13 @@ pub(super) fn track_atlas(selection: Res<Selection>, mut run: ResMut<Run>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clear_summary_helpers() {
+        assert_eq!(clock(392.7), "6:32");
+        assert_eq!(clock(-3.0), "0:00");
+        assert!(first_clear_gold(18) > first_clear_gold(1));
+    }
 
     #[test]
     fn maps_open_in_order_and_cycles_follow() {

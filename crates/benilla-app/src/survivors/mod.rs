@@ -576,6 +576,9 @@ pub(super) struct Run {
     pub pending_return: Option<Vec3>,
     /// Local mod (VISION 8.19): the extra modifier a corrupted map carries ([`enemies::TIER_MODS`]).
     pub corruption: Option<u8>,
+    /// Local mod (VISION 8.20): the run clock and kill count when the current map began.
+    pub map_started: f32,
+    pub map_kills: u32,
 }
 
 impl Default for Run {
@@ -639,6 +642,8 @@ impl Default for Run {
             go_home: false,
             pending_return: None,
             corruption: None,
+            map_started: 0.0,
+            map_kills: 0,
             road_boss_slain: false,
         }
     }

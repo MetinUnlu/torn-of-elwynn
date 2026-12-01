@@ -696,3 +696,14 @@ always a fresh choice. The road HUD lists the corruption with the tier's own mod
 `enemies::map_mods` / `map_effect` are the single source for a map's modifiers; spawning, pack
 sizes, drops and the HUD read them. A unit test checks that the corruption joins the modifiers
 and pays its magic find.
+
+### 8.20 Map Completion  **[shipped]** (`waypoint.rs`, `abilities.rs`)
+
+**Why.** The end of a map should feel like an ending: a summary, and a reward for pushing into a
+tier you have never beaten.
+
+**Rules.** When the road boss falls the banner sums the map up: "<Boss> slain! Map cleared in
+6:32 with 214 kills. The portal ahead leads home." (the clock and kill count start when the map
+is picked at the device). The **first clear** of a map at a tier pays a bonus on top of the boss's
+own drops: one more boss-grade treasure at the hero's feet and `50 x tier` gold, with a banner.
+Replaying a cleared map pays only its normal loot, so pushing new tiers is always the better deal.

@@ -792,3 +792,10 @@ full; whatever does not fit stays in the bag). Found while adding it: storing on
 full stash used to take it out of the bag and then drop it; the stash now checks for room first
 and puts the item back if anything fails. A unit test fills the stash to two free slots and checks
 nothing is lost.
+
+### 8.28 Save on Pause  **[shipped]** (`save::save_on_pause`)
+
+The autosave runs every 15 s while playing, and the pause menu's Quit exits at once, so a forge
+craft, a purchase or a stash move just before quitting could be lost. Opening the pause menu now
+saves immediately, but only once the class's save has been loaded, so an empty run can never
+overwrite a character.

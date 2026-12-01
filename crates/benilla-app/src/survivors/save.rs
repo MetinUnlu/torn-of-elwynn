@@ -359,6 +359,25 @@ pub(super) fn autosave(
     }
 }
 
+/// Local mod: save at once when the pause menu opens (its Quit exits without the next autosave),
+/// but only after this class's save was loaded, so an empty run never overwrites a character.
+pub(super) fn save_on_pause(
+    state: Res<SaveState>,
+    run: Res<Run>,
+    stash: Res<super::town::Stash>,
+) {
+    let class = run.class.name;
+    if state.checked_for != Some(class) || run.dead_t.is_some() {
+        return;
+    }
+    if let Some(path) = save_path(class) {
+        match crate::local_state::write_atomic(&path, &encode(&run, &stash)) {
+            Ok(()) => info!("survivors: saved on pause"),
+            Err(e) => warn!("survivors: could not save {}: {e}", path.display()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

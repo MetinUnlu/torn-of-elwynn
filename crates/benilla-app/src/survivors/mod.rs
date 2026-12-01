@@ -175,7 +175,7 @@ impl Plugin for SurvivorsPlugin {
             )
             .add_systems(OnEnter(Phase::Playing), unpause)
             .add_systems(OnEnter(Phase::LevelUp), (pause, hud::roll_offer))
-            .add_systems(OnEnter(Phase::Paused), pause)
+            .add_systems(OnEnter(Phase::Paused), (pause, save::save_on_pause))
             .add_systems(OnEnter(Phase::Character), pause)
             .add_systems(OnEnter(Phase::SkillTree), pause)
             .add_systems(OnEnter(Phase::Admin), pause)

@@ -7,6 +7,7 @@
 mod abilities;
 mod admin;
 mod auto;
+mod balance;
 mod boss_bar;
 mod cards;
 mod combat;

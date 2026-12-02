@@ -113,10 +113,17 @@ const ROAD_BOSS_GAP: f32 = 35.0;
 /// Health of a blob monster: many weak bodies, about the same total as a normal group.
 pub(super) const BLOB_HP: f32 = 0.45;
 
-/// Local mod (VISION 8.3): the continuous PoE-style flow of groups along a road `len` yards long.
-/// Groups 8-14 yd apart, 4-8 strong, every 6th a blob of 10-14, every 15th an elite pack; a
-/// 30-40 yd breather after every 12 groups gives the run its rhythm (fight, breathe, loot).
-pub(super) fn plan_groups(len: f32, extra: usize, rng: &mut Rng) -> Vec<GroupPlan> {
+/// Local mod (VISION 8.3, ch. 10): the continuous PoE-style flow of groups along a road `len`
+/// yards long. At full density (tier 6 and up) groups are 8-14 yd apart and 4-8 strong, every 6th a
+/// blob of 10-14; tier 1 starts gentle (2-4 strong, 14-22 yd apart, blobs of 5-7) and the numbers
+/// grow evenly over the first six tiers. Every 15th group is elite; a 30-40 yd breather follows
+/// every 12 groups (fight, breathe, loot).
+pub(super) fn plan_groups(len: f32, extra: usize, tier: u32, rng: &mut Rng) -> Vec<GroupPlan> {
+    let f = (tier.saturating_sub(1) as f32 / 5.0).min(1.0);
+    let lerp = |a: f32, b: f32| a + (b - a) * f;
+    let (size_lo, size_span) = (lerp(2.0, 4.0).round() as usize, lerp(3.0, 5.0).round() as usize);
+    let (blob_lo, blob_span) = (lerp(5.0, 10.0).round() as usize, lerp(3.0, 5.0).round() as usize);
+    let (gap_lo, gap_hi) = (lerp(14.0, 8.0), lerp(22.0, 14.0));
     let mut out = Vec::new();
     let mut d = ROAD_LEAD_IN;
     let end = (len - ROAD_BOSS_GAP).max(ROAD_LEAD_IN);
@@ -128,9 +135,9 @@ pub(super) fn plan_groups(len: f32, extra: usize, rng: &mut Rng) -> Vec<GroupPla
         let count = if elite {
             5
         } else if blob {
-            10 + rng.index(5)
+            blob_lo + rng.index(blob_span)
         } else {
-            4 + rng.index(5)
+            size_lo + rng.index(size_span)
         } + extra;
         out.push(GroupPlan {
             at: d,
@@ -139,7 +146,7 @@ pub(super) fn plan_groups(len: f32, extra: usize, rng: &mut Rng) -> Vec<GroupPla
             elite,
             blob,
         });
-        d += rng.range(8.0, 14.0);
+        d += rng.range(gap_lo, gap_hi);
         if n % 12 == 0 {
             d += rng.range(30.0, 40.0);
         }
@@ -348,13 +355,12 @@ pub(super) fn tier_effect(tier: u32) -> (f32, f32, f32, usize, f32) {
         .fold((1.0, 1.0, 1.0, 0, 0.0), |a, m| (a.0 * m.1, a.1 * m.2, a.2 * m.3, a.3 + m.4, a.4 + m.5))
 }
 
-/// Local mod: monster catch-up per hero level, and a flat damage bump (balance knobs).
-const HP_PER_HERO_LEVEL: f32 = 0.25;
-const DMG_PER_HERO_LEVEL: f32 = 0.06;
 /// The data's damage and health were tuned for the old horde (hundreds of weak monsters at once);
-/// packs of three to five need each monster to count for more.
-const DAMAGE_BUMP: f32 = 3.0;
-const HP_BUMP: f32 = 4.0;
+/// each road monster must count for more. Local mod (VISION ch. 10): monsters now follow the
+/// map's tier only (the hero-level catch-up is gone) and start sturdier, so an on-level hero
+/// needs 3-4 hits, and an over-levelled one rightly blasts through (and earns little XP for it).
+const DAMAGE_BUMP: f32 = 4.0;
+const HP_BUMP: f32 = 7.0;
 
 /// Local mod (VISION 8.18): the survivor game's run clock, now driven by the map tier instead of
 /// the wall clock: monster health, damage and which monsters of the zone's roster appear follow
@@ -422,8 +428,8 @@ pub(super) fn spawn_enemy_ex(
     );
     // Local mod: monsters keep pace with the hero (+10% health, +6% damage per hero level) and hit
     // a little harder overall, so a geared hero still has to respect a pack.
-    let catch_hp = 1.0 + HP_PER_HERO_LEVEL * run.level.saturating_sub(1) as f32;
-    let catch_dmg = (1.0 + DMG_PER_HERO_LEVEL * run.level.saturating_sub(1) as f32) * DAMAGE_BUMP;
+    let catch_hp = 1.0;
+    let catch_dmg = DAMAGE_BUMP;
     let (t_hp, t_dmg, t_speed, _, _) = map_effect(run);
     let hp = def.hp * scale * lv_mult * c_hp * catch_hp * HP_BUMP * t_hp * hp_mult;
     commands.entity(e).insert((
@@ -710,7 +716,7 @@ pub(super) fn spawn_enemies(
 
         spawner.packs.clear();
         // Local mod (VISION 8.3): a continuous flow of groups instead of evenly spaced camps.
-        for g in plan_groups(total_len, map_effect(&run).3, &mut rng) {
+        for g in plan_groups(total_len, map_effect(&run).3, run.tier, &mut rng) {
             let (base, dir) = sample_at(g.at);
             let perp = Vec3::new(-dir.z, 0.0, dir.x);
             spawner.packs.push(RoadPack {
@@ -1229,11 +1235,12 @@ pub(super) fn drop_loot(
             spawn_gem(&mut commands, run.guid(), d.pos + Vec3::X * 0.8, heal);
         }
         // Gold: most kills drop a little, a boss a hoard.
-        if d.boss || rng.f32() < 0.55 {
+        // Local mod (VISION ch. 10): 30% of kills, small piles growing 15% per tier.
+        if d.boss || rng.f32() < super::balance::GOLD_CHANCE {
             let gold = if d.boss {
-                50 + d.xp * 10
+                super::balance::boss_gold(run.tier)
             } else {
-                (d.xp as f32 * rng.range(1.0, 3.0)).ceil() as u32
+                (super::balance::kill_gold(d.xp, run.tier) * rng.range(0.7, 1.3)).round() as u32
             };
             // Local mod: gold find.
             let gold = (gold as f32 * (1.0 + run.stats().gold_find.max(0.0))).round() as u32;
@@ -1315,7 +1322,12 @@ pub(super) fn collect_gems(
         if dist < 0.9 {
             match g.kind {
                 GemKind::Xp(xp) => {
-                    let gained = xp as f32 * data::XP_RATE * stats.growth;
+                    // Local mod (VISION ch. 10): over-levelled heroes earn a trickle.
+                    let penalty = super::balance::xp_penalty(
+                        run.level,
+                        super::balance::area_level(run.tier),
+                    );
+                    let gained = xp as f32 * data::XP_RATE * stats.growth * penalty;
                     run.xp += gained;
                     // Local mod: slotted skills learn from the same kills (PoE gem experience).
                     run.grant_skill_xp(gained);
@@ -1578,7 +1590,7 @@ mod density_tests {
     fn road_flow_is_dense_with_blobs_elites_and_breathers() {
         let mut rng = Rng::default();
         let len = 1500.0;
-        let plan = plan_groups(len, 0, &mut rng);
+        let plan = plan_groups(len, 0, 6, &mut rng);
         assert!(plan.len() >= 90, "about 2.5x the old 60-80 camps on a long road: {}", plan.len());
         assert!(plan.iter().all(|g| g.at >= ROAD_LEAD_IN && g.at <= len - ROAD_BOSS_GAP));
         assert!(plan.iter().all(|g| g.lateral.abs() <= 9.0));
@@ -1589,6 +1601,11 @@ mod density_tests {
         let gaps: Vec<f32> = plan.windows(2).map(|w| w[1].at - w[0].at).collect();
         assert!(gaps.iter().all(|g| *g >= 8.0), "groups never stack");
         assert!(gaps.iter().any(|g| *g >= 38.0), "breathers exist");
-        assert!(plan_groups(40.0, 0, &mut rng).is_empty(), "a stub road holds no groups");
+        assert!(plan_groups(40.0, 0, 6, &mut rng).is_empty(), "a stub road holds no groups");
+        let gentle = plan_groups(len, 0, 1, &mut rng);
+        let gentle_total: usize = gentle.iter().map(|g| g.count).sum();
+        let full_total: usize = plan.iter().map(|g| g.count).sum();
+        assert!(gentle_total * 2 < full_total, "tier 1 is far lighter: {gentle_total} vs {full_total}");
+        assert!(gentle.iter().filter(|g| !g.blob && !g.elite).all(|g| (2..=4).contains(&g.count)));
     }
 }

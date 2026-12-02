@@ -12,7 +12,8 @@ use super::{Owned, Rng, Run, Stats};
 
 pub(super) const BAG_SLOTS: usize = 24;
 /// Local mod: skill experience per rank step (rank 2 at 120, rank 3 at 240 more...).
-const SKILL_XP_PER_RANK: f32 = 120.0;
+/// Local mod (VISION ch. 10): was 120; gems ranked up inside the first map.
+const SKILL_XP_PER_RANK: f32 = 600.0;
 pub(super) const SKILL_SLOTS: usize = data::MAX_ABILITIES;
 /// Local mod: support gem sockets linked to each skill (PoE's links; three for stranger builds).
 pub(super) const SUPPORT_SOCKETS: usize = 3;
@@ -354,15 +355,17 @@ impl Item {
 
     /// Gold for selling it.
     pub(super) fn value(&self) -> u32 {
+        // Local mod (VISION ch. 10): a rarity base x (1 + 0.15 x item level); it was base x level,
+        // which made one Epic worth thousands and the shop meaningless.
         let base = match self.rarity {
-            Rarity::Common => 5,
-            Rarity::Uncommon => 15,
-            Rarity::Rare => 40,
-            Rarity::Epic => 100,
-            Rarity::Legendary => 250,
+            Rarity::Common => 2.0,
+            Rarity::Uncommon => 5.0,
+            Rarity::Rare => 15.0,
+            Rarity::Epic => 40.0,
+            Rarity::Legendary => 100.0,
         };
-        let lv = self.item_level.max(u32::from(self.level.max(1)));
-        base * lv
+        let lv = self.item_level.max(u32::from(self.level.max(1))) as f32;
+        (base * (1.0 + 0.15 * lv)).round().max(1.0) as u32
     }
 }
 
@@ -398,6 +401,8 @@ impl Inventory {
 pub(super) enum Taken {
     Equipped,
     Ranked(u8),
+    /// Local mod: a duplicate skill banked half a rank of practice.
+    Studied,
     Bagged,
     Full,
 }
@@ -444,9 +449,26 @@ impl Run {
                     .flatten()
                     .find(|s| s.kind == ItemKind::Skill(key))
                 {
+                    // Local mod (VISION ch. 10): a duplicate is half a rank of study, not a rank.
                     if s.level < data::MAX_ABILITY_LEVEL {
-                        s.level += 1;
-                        Taken::Ranked(s.level)
+                        let level = s.level;
+                        let need = Self::skill_xp_needed(level);
+                        let bank = self.skill_xp.entry(key).or_insert(0.0);
+                        *bank += need * 0.5;
+                        if *bank >= need {
+                            *bank -= need;
+                            if let Some(s) = self
+                                .inv
+                                .skills
+                                .iter_mut()
+                                .flatten()
+                                .find(|s| s.kind == ItemKind::Skill(key))
+                            {
+                                s.level += 1;
+                                return Taken::Ranked(s.level);
+                            }
+                        }
+                        Taken::Studied
                     } else {
                         Taken::Full
                     }
@@ -932,9 +954,9 @@ fn roll_rarity_mf(rng: &mut Rng, boss: bool, mf: f32) -> Rarity {
         } else {
             Rarity::Rare
         }
-    } else if r < 0.04 {
+    } else if r < 0.02 {
         Rarity::Epic
-    } else if r < 0.17 {
+    } else if r < 0.14 {
         Rarity::Rare
     } else if r < 0.50 {
         Rarity::Uncommon
@@ -1640,9 +1662,10 @@ pub(super) struct GroundItem {
 
 /// Chances per kill: gear and skills; a boss always drops both.
 /// Local mod: tuned down from 0.10/0.05 so skill slots don't fill in the first minute.
-const GEAR_CHANCE: f32 = 0.08;
-const SKILL_CHANCE: f32 = 0.025;
-const SUPPORT_CHANCE: f32 = 0.02;
+// Local mod (VISION ch. 10): far fewer drops on the denser roads (were 8%, 2.5% and 2%).
+pub(super) const GEAR_CHANCE: f32 = 0.035;
+const SKILL_CHANCE: f32 = 0.010;
+const SUPPORT_CHANCE: f32 = 0.008;
 
 /// Kills drop gear and the class's skills.
 pub(super) fn drop_items(
@@ -1659,7 +1682,7 @@ pub(super) fn drop_items(
     for d in drops.read() {
         // Local mod: champions drop gear four times as often, and better.
         let mf = if d.champion { mf + 0.5 } else { mf };
-        let gear_chance = GEAR_CHANCE * (1.0 + mf * 0.5) * if d.champion { 4.0 } else { 1.0 };
+        let gear_chance = GEAR_CHANCE * (1.0 + mf * 0.5) * if d.champion { 3.0 } else { 1.0 };
         if d.boss || rng.f32() < gear_chance {
             // Bosses drop three item levels above the map.
             let ilvl = if d.boss { ilvl + 3 } else { ilvl };
@@ -1766,6 +1789,7 @@ pub(super) fn collect_items(
             let msg = match run.take(item) {
                 Taken::Equipped => format!("Equipped {name}"),
                 Taken::Ranked(r) => format!("{name} reaches rank {r}!"),
+                Taken::Studied => format!("{name}: studied the copy (half a rank of practice)"),
                 Taken::Bagged => format!("{name} - in your bag (I)"),
                 Taken::Full => format!("No room for {name}"),
             };

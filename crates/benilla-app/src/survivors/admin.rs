@@ -305,6 +305,7 @@ pub(super) fn admin_clicks(
             let msg = match run.take(item) {
                 items::Taken::Equipped => format!("Equipped {name}"),
                 items::Taken::Ranked(r) => format!("{name} rank {r}"),
+                items::Taken::Studied => format!("{name} studied (half a rank)"),
                 items::Taken::Bagged => format!("Added {name} to bag"),
                 items::Taken::Full => format!("Bag full — could not add {name}"),
             };
@@ -316,6 +317,7 @@ pub(super) fn admin_clicks(
             let msg = match run.take(item) {
                 items::Taken::Equipped => format!("Slotted {name}"),
                 items::Taken::Ranked(r) => format!("{name} reaches rank {r}!"),
+                items::Taken::Studied => format!("{name} studied (half a rank)"),
                 items::Taken::Bagged => format!("Added {name} to bag"),
                 items::Taken::Full => format!("{name} is at max rank or bag is full"),
             };

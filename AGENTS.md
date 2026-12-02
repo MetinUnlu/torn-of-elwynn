@@ -327,6 +327,14 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     levels per tier (bosses +3); the old minutes-played scaling now follows the tier; corrupted maps
     (device toggle) add a modifier for +30% magic find.
 
+55. **Economy and progression pass** (`balance.rs`, VISION ch. 10; owner's playtest 2026-12-02):
+    area level per tier and a PoE over-level XP penalty; steeper XP curve (`30 x l^1.5 + 20`);
+    skill gems rank every 600 x rank XP, duplicates are half a rank of study; density ramps in over
+    tiers 1-6; monsters follow the tier only (no hero-level catch-up), sturdier base (HP x7, damage
+    x4); drops cut (gear 3.5%, skills 1%, gems 0.8%), gold 30% of kills with small tier-scaled piles,
+    item sell value `base x (1 + 0.15 x ilvl)`. A model test walks a road and checks the per-map
+    targets (Elwynn T1 clear: ~250 monsters, level 1 -> 6, ~9 gear, ~290 gold).
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.
@@ -335,8 +343,7 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 - Some humanoid enemies (Defias) look naked: the engine already composites NPC armour
   (`entities/attach/mod.rs` passes `worn.bodyslots` into `skin_key` for units too), but the armour
   texture components themselves are missing from the trimmed data, so nothing can be painted.
-- Early game is still easy: heroes out-damage monsters by a wide margin (see item 29's knobs); the
-  F1 admin panel's monster level +/- is the quick in-game dial.
+- Item 55 retuned the economy from the owner's playtest; tune `balance.rs` and the knobs it names by playing.
 - The auto-player walks the road pack by pack, gives up on a pack after 6 s without a kill and
   wiggles free. Stranglethorn's road was retraced at 2x zoom (the first trace ran 10-60 yd east of
   the real road) and ferns and fallen roots within 16 yd of it are hidden (`hide ... fern|root`), which

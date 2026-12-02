@@ -1373,14 +1373,10 @@ pub(crate) fn damage_scale(elapsed: f32) -> f32 {
 
 /// The experience to go from `level` to the next: Vampire Survivors' curve, cheap early.
 pub(crate) fn xp_to_next(level: u32) -> f32 {
-    let l = level as f32;
-    if level < 20 {
-        5.0 + (l - 1.0) * 10.0
-    } else if level < 40 {
-        195.0 + (l - 20.0) * 13.0
-    } else {
-        455.0 + (l - 40.0) * 16.0
-    }
+    // Local mod (VISION ch. 10): a steeper ARPG curve: level 2 needs 50, level 10 ~970, level 20
+    // ~2,700, level 40 ~7,600. The old linear curve let one map's kills reach level 20.
+    let l = level.max(1) as f32;
+    30.0 * l.powf(1.5) + 20.0
 }
 
 /// A creature on a battleground's roster: who it is, its pace and its size. Its health, damage

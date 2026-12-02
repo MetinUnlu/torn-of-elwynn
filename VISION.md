@@ -859,3 +859,51 @@ the safety net that lets a player finish an item.
 "+20-25 flat damage (prefix)", "+8% crit (suffix)", "+12% life (prefix)". A bench craft adds that
 exact affix if the side has room, costs gold and one orb, and only one bench affix per item (marked
 "crafted" in the tooltip; removable for free).
+
+## 10. Economy & Progression (owner's playtest, 2026-12-02)  **[shipped]** (`balance.rs` + knobs)
+
+**What the owner found.** From the first map a new hero reaches very high levels; the first map has
+too many monsters for a beginner; skills one-shot everything; within 5-10 minutes skill gems make
+the hero blast everything; far too many items drop to handle; one run gives thousands of gold, so
+the shop means nothing.
+
+**Why (the numbers).** The road was made 2.5x denser (§8.3) but the rewards per kill stayed tuned
+for the old survivor horde. Elwynn tier 1 held ~720 monsters x 2-4 XP against a curve needing 5 XP
+for level 2 (a full clear ended near level 20); gear dropped from 8% of kills (~80 items), gold
+from 55% (~4,000), an Epic sold for rarity x item level (thousands), and skill gems ranked up every
+120 x rank XP (rank 6 inside the first map). Monsters started at ~32 health against a 17-damage
+Frostbolt and grew with the hero's level instead of the map's.
+
+**Targets (per map, at the map's own level).**
+
+| Measure | Normal T1 (Elwynn) | Normal T6 (Silithus) | Rule |
+|---|---|---|---|
+| Monsters | ~250 | ~700 | density ramps in over the first six tiers |
+| Hits to kill a normal monster | 3-4 | 3-4 | monster health follows the *map*, not the hero |
+| Levels gained in a clear | 1 -> ~5 | ~17 -> ~20 | XP falls off when over-levelled |
+| Gear drops | 10-15, mostly white/green | 20-30 | an Epic every map or two |
+| Skills / gems | ~3 / ~2 | ~6 / ~5 | |
+| Gold | 200-500 | 700-1,800 | +10% per tier; a shop Rare costs a fair share of a map's gold |
+| Skill gem rank-ups | 1-2 | 1-2 | rank 8 near the end of Normal |
+
+**Rules.**
+1. **Area level.** Every map has an area level: `2 + 3.5 x (tier - 1)` (Elwynn 2, Silithus ~20,
+   Nightmare 23-41, Hell 44-62). Monster health and damage follow the tier only (the hero-level
+   catch-up is gone); a normal monster takes 3-4 hits from an on-level hero.
+2. **Over-level penalty (PoE).** Kill XP is full up to area level + 3, then 75% / 50% / 25%, and 5%
+   from 7 levels over. Farming Elwynn stops paying at about level 6: the way up is the next map.
+3. **A steeper curve.** `xp_to_next(l) = 30 x l^1.5 + 20` (level 2 needs 50, level 10 ~970,
+   level 20 ~2,700, level 40 ~7,600).
+4. **Skill gems learn slower.** Rank N+1 needs `600 x N` skill XP (was 120 x N), and gems take the
+   same over-level penalty.
+5. **Density ramps in.** Tier 1 groups are 2-4 strong and 14-22 yd apart with blobs of 5-7; the
+   numbers grow to the full 4-8, 8-14 yd and blobs of 10-14 by tier 6.
+6. **Fewer, better drops.** Gear 3.5% of kills (was 8%), champions x3 (was x4); skills 1% (was
+   2.5%), gems 0.8% (was 2%); Rare 12%, Epic 2% of gear (was 13% / 4%).
+7. **Gold.** 30% of kills (was 55%), `(2 + 0.5 x xp)` gold, x1.10 per tier; bosses
+   `40 + 25 x tier`. Items sell for a rarity base x `(1 + 0.15 x item level)` (Common 2, Uncommon 5,
+   Rare 15, Epic 40, Unique 100), so selling is pocket money, not a fortune; shop prices follow.
+
+A unit-test model (`balance.rs`) walks one planned Elwynn tier-1 road with these rates and checks
+the targets above (monster count, levels, drops, gold), so later tweaks cannot silently break
+the curve. Everything here is a starting point to tune by playing.

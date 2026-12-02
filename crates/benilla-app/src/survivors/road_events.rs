@@ -146,7 +146,8 @@ pub(super) fn tick_streak_and_shrines(time: Res<Time>, mut run: ResMut<Run>) {
             run.streak = 0;
             run.streak_t = 0.0;
             if let Some((name, xp)) = streak_reward(n) {
-                let xp = xp * data::XP_RATE * run.stats().growth;
+                let penalty = super::balance::xp_penalty(run.level, super::balance::area_level(run.tier));
+                let xp = xp * data::XP_RATE * run.stats().growth * penalty;
                 run.xp += xp;
                 run.grant_skill_xp(xp);
                 run.banner = Some((format!("{name}! {n} kills: +{xp:.0} experience"), 3.0));

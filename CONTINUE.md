@@ -52,6 +52,13 @@ a fresh character can only travel to Elwynn (and its own start zone) until Elwyn
 - First things to playtest: travel to Westfall through the device and back with `T`; a boss fight
   (are the fire pools and the charge fair?); opening a strongbox.
 
+## Balance pass (2026-12-02, from the owner's first real playtest)
+
+Leveling, drops and gold were far too generous after the density change. VISION chapter 10 and
+`balance.rs` now hold the targets and a model test; first thing to check in game: does Elwynn feel
+right for a new hero (fewer monsters, 3-4 hits each, ~level 6 by the boss, a handful of items,
+a few hundred gold)?
+
 ## Still to do (designed, not built)
 
 - **Save the loot filter mode and the return point** across sessions.

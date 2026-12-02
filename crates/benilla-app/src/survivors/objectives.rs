@@ -29,9 +29,30 @@ pub(super) fn par_secs(groups: usize) -> f32 {
     60.0 + 4.0 * groups as f32
 }
 
-/// Start a fresh objective for a newly opened map.
-pub(super) fn roll(run: &mut Run, rng: &mut Rng) {
-    run.objective = 1 + rng.index(OBJECTIVES.len()) as u8;
+/// The objective campaign map `k` in cycle `cycle` offers on this town visit: fixed until the hero
+/// next comes home, so the Map Device can show it before travel (and a reroll costs a trip).
+pub(super) fn preview(k: usize, cycle: usize, visits: u32) -> u8 {
+    let h = (k as u32)
+        .wrapping_mul(2_654_435_761)
+        .wrapping_add((cycle as u32).wrapping_mul(40_503))
+        .wrapping_add(visits.wrapping_mul(2_246_822_519));
+    1 + ((h >> 7) % OBJECTIVES.len() as u32) as u8
+}
+
+/// What finishing objective `o` pays, for the Map Device row.
+pub(super) fn reward_text(o: u8) -> &'static str {
+    match o {
+        HUNT => "a random orb",
+        UNTOUCHABLE => "an Orb of Ascension and half the boss's gold",
+        SWIFT => "an Orb of Reforging and half the boss's gold",
+        PILGRIM => "an Orb of Imbuing",
+        _ => "the boss's gold again",
+    }
+}
+
+/// Start a fresh objective for a newly opened map (`o` from [`preview`]).
+pub(super) fn start(run: &mut Run, o: u8) {
+    run.objective = o.clamp(1, OBJECTIVES.len() as u8);
     run.obj_failed = false;
     run.obj_done = false;
     run.obj_count = 0;
@@ -194,6 +215,18 @@ mod tests {
         assert!(!succeeded(&run));
         run.obj_shrines = (4, 4);
         assert!(succeeded(&run));
+    }
+
+    #[test]
+    fn the_preview_is_stable_per_visit_and_varies_across_maps() {
+        assert_eq!(preview(2, 1, 7), preview(2, 1, 7));
+        let all: std::collections::HashSet<u8> =
+            (0..6).flat_map(|k| (0..20).map(move |v| preview(k, 0, v))).collect();
+        assert_eq!(all.len(), OBJECTIVES.len(), "every objective shows up");
+        assert!(all.iter().all(|o| (1..=OBJECTIVES.len() as u8).contains(o)));
+        let mut run = road_run(0);
+        start(&mut run, preview(0, 0, 0));
+        assert!(run.objective >= 1 && !reward_text(run.objective).is_empty());
     }
 
     #[test]

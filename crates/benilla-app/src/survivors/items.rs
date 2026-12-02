@@ -1901,6 +1901,21 @@ pub(super) fn collect_items(
                 commands.entity(e).despawn();
                 continue;
             }
+            // Local mod (VISION 11.3): remember the last eight notable pickups and where.
+            let notable = match item.kind {
+                ItemKind::Gear(_) => matches!(item.rarity, Rarity::Rare | Rarity::Epic | Rarity::Legendary),
+                _ => true,
+            };
+            if notable {
+                let place = format!("{} T{}", selection.stage_def().name, run.tier);
+                let col = match item.kind {
+                    ItemKind::Gear(_) => item.rarity.color(),
+                    ItemKind::Skill(_) => Color::srgb(0.35, 0.85, 1.0),
+                    ItemKind::Support(g) => g.color(),
+                };
+                run.recent.insert(0, (name.clone(), place, col));
+                run.recent.truncate(8);
+            }
             // Local mod (VISION 11.4): a unique's first find goes into the Collection.
             let new_find = item.rarity == Rarity::Legendary && {
                 let place = format!("{} T{}", selection.stage_def().name, run.tier);

@@ -622,6 +622,8 @@ pub(super) struct Run {
     pub pinnacle: bool,
     pub pinnacle_phase: u8,
     pub key_map: bool,
+    /// Local mod (VISION 11.3): the last notable pickups (Rare and up): name, where, colour.
+    pub recent: Vec<(String, String, Color)>,
 }
 
 impl Default for Run {
@@ -705,6 +707,7 @@ impl Default for Run {
             pinnacle: false,
             pinnacle_phase: 0,
             key_map: false,
+            recent: Vec::new(),
             road_boss_slain: false,
         }
     }

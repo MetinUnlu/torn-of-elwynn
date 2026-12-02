@@ -110,7 +110,7 @@ pub(super) fn collection_card(
     mut coll: ResMut<Collection>,
     mut run: ResMut<Run>,
     card: Query<Entity, With<CollectionCard>>,
-    mut built: Local<Option<u32>>,
+    mut built: Local<Option<(u32, usize, String)>>,
 ) {
     if !coll.loaded {
         let version = coll.version;
@@ -132,14 +132,19 @@ pub(super) fn collection_card(
         *built = None;
         return;
     }
-    if *built == Some(coll.version) && !card.is_empty() {
+    let stamp = (
+        coll.version,
+        run.recent.len(),
+        run.recent.first().map(|r| r.0.clone()).unwrap_or_default(),
+    );
+    if built.as_ref() == Some(&stamp) && !card.is_empty() {
         return;
     }
     let Some(font) = font else { return };
     for e in &card {
         commands.entity(e).despawn();
     }
-    *built = Some(coll.version);
+    *built = Some(stamp);
     let f = &font.0;
     let gold = Color::srgb(1.0, 0.62, 0.2);
     let dim = Color::srgb(0.45, 0.43, 0.40);
@@ -227,6 +232,19 @@ pub(super) fn collection_card(
                 11.5,
                 if seen.is_empty() { dim } else { gold },
             ));
+            // Local mod (VISION 11.3): this session's notable pickups, newest first.
+            if !run.recent.is_empty() {
+                c.spawn((
+                    Node {
+                        margin: UiRect::top(Val::Px(6.0)),
+                        ..default()
+                    },
+                    hud::text_bundle(f, "Recent finds", 12.0, Color::srgb(0.70, 0.66, 0.58)),
+                ));
+                for (n, w, col) in &run.recent {
+                    c.spawn(hud::text_bundle(f, format!("  {n}  ({w})"), 11.5, *col));
+                }
+            }
         });
 }
 

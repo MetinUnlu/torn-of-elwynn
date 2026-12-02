@@ -363,6 +363,9 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     Arena at tier 24 whose boss runs all six twists by life phase; two signature uniques drop.
 66. **Tree fourth growth** (`tree.rs`, VISION 8.10): rings 6-7 per wing, hybrid rings 4-5, three apex
     keystones; ~1,500 nodes, `TREE_WORDS = 32`, canvas 4,900 px. Not looked at in a window.
+67. **Objective preview and recent finds** (`objectives::preview`, `Run::recent`): Map Device rows name
+    each map's objective and reward before travel (fixed until the next town visit); the `U` card
+    lists the last eight notable pickups with map and tier. Unit-tested only.
 
 ## Known issues / not verified
 

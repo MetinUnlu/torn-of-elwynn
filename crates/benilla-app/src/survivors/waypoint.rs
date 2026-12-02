@@ -354,10 +354,14 @@ pub(super) fn build_waypoints(
                         format!("{n} ({d})")
                     })
                     .collect();
+                // Local mod (VISION 11.1): the objective this map offers on this visit.
+                let o = super::objectives::preview(k, cycle, run.town_visits);
+                let (oname, odo) = super::objectives::OBJECTIVES[usize::from(o) - 1];
                 let sub = format!(
-                    "{sub}\nBoss: {}\nBoss treasure: {}",
+                    "{sub}\nBoss: {}\nBoss treasure: {}\nObjective: {oname} ({odo}) for {}",
                     twist.join(" + "),
-                    sig.join(", ")
+                    sig.join(", "),
+                    super::objectives::reward_text(o)
                 );
                 if map_open(&run, k, cycle) {
                     row(panel, f, WaypointAction::Map(k), &title, &sub, if cleared { GREEN } else { GOLD }, false);
@@ -577,7 +581,8 @@ pub(super) fn waypoint_clicks(
             run.map_started = run.elapsed;
             run.map_kills = run.kills;
             // Local mod (VISION 11.1): every opened map rolls an objective.
-            super::objectives::roll(&mut run, &mut rng);
+            let o = super::objectives::preview(k, device.cycle, run.town_visits);
+            super::objectives::start(&mut run, o);
             // Local mod (VISION 11.2): the Pinnacle (no packs, no objective, its own tier), and
             // whether this boss earns a key.
             run.pinnacle = pinnacle_now;

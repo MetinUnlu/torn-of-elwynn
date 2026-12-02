@@ -1002,8 +1002,10 @@ shrine), Teetotal (never drink). Rewards: Hunt a random orb; Untouchable an Orb 
 half the boss's gold; Swift an Orb of Reforging and half the boss's gold; Pilgrim an Orb of
 Imbuing; Teetotal the boss's gold again. The road header's second line reads "Objective:
 Champion Hunt 3/8" (or "Swift Clear 2:10 / 6:20"), with "(failed)" as soon as it breaks. The result
-settles the moment the boss falls and is announced after the boss's banner. Not yet: showing it in
-the Map Device row before travel, and Torment's second objective. Not saved: an objective lives
+settles the moment the boss falls and is announced after the boss's banner. Each map row of the
+Map Device names the objective it offers and its reward ("Objective: Swift Clear (kill the boss
+within par time) for an Orb of Reforging and half the boss's gold"); the offer is fixed per map
+until the hero next comes home, so a reroll costs a town trip. Not yet: Torment's second objective. Not saved: an objective lives
 for the map session (like the road itself).
 
 ### 11.2 A Pinnacle Fight for Torment  **[shipped, first version]** (`boss_twists::pinnacle_*`)
@@ -1030,7 +1032,7 @@ signature uniques picked from any map's set (plus the arena's own 25% signature 
 win (shown on the device row). Leaving the arena by recall, death or another map forfeits it,
 including the way back. Not yet: the "fastest phase picks a unique" rule and a sheet trophy line.
 
-### 11.3 Loot Feel: beams, sounds, the right amount of fanfare  **[designed]**
+### 11.3 Loot Feel: beams, sounds, the right amount of fanfare  **[building]** (pickup memory shipped)
 
 **Why.** Fewer drops (chapter 10) means each good one must *feel* like an event, or the game
 gets quieter without getting better.
@@ -1045,6 +1047,12 @@ gets quieter without getting better.
   name themselves through the beam and the label; everything else is quiet.
 - **Pickup memory.** The last 8 notable pickups (Rare+) list on the character sheet with where they
   dropped ("Westfall T2, champion"), so a good find has a story.
+
+**As built (pickup memory).** `Run::recent` keeps the last eight notable pickups (Rare-and-up gear,
+every skill and gem) with their map and tier, newest first, in their item colour; the Collection
+card (`U`) lists them under "Recent finds". Session-only, not saved. Sounds wait on the engine: the
+sound kit (`sound::kit`) is private to the upstream `sound` module, so playing a UI sound from the
+mod needs a small upstream visibility change. Beams need one look in a window to tune.
 
 ### 11.4 The Collection: uniques log and boss trophies  **[shipped, first version]** (`collection.rs`)
 

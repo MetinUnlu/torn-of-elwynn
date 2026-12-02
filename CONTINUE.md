@@ -99,7 +99,8 @@ character** from the pause menu shows the new start; old saves keep their skills
     fastest phase and which map's treasure it chose.
 20. **Tier sets**: F1 -> **+Class Set**, equip the four pieces from the bag (I). Hover one: the
     green set block should show 4/4 with both bonuses lit, and the stats panel should jump. Check
-    the hero's look in the set's armour (cloth, leather, mail or plate).
+    the hero's look in the set's armour (cloth, leather, mail or plate). Transmute: with two other
+    classes' pieces in the bag, put one on Smith Argus's anvil and press the green button.
 
 What to watch for: the forge window is now 1010 px wide (three columns); check it fits your
 screen. The Burrow hides the boss with `Visibility::Hidden`; if the boss model still shows, it

@@ -205,6 +205,54 @@ pub(super) fn roll_drop(rng: &mut Rng, class_id: u8, held: &[String], item_level
     make_piece(set, pick_piece(rng, set, held, smart), item_level)
 }
 
+/// Gold Smith Argus asks to transmute two off-class pieces of item level `item_level`.
+pub(super) fn transmute_cost(item_level: u32) -> u32 {
+    100 + 10 * item_level.max(1)
+}
+
+/// The hero's own set, by class.
+pub(super) fn own_set(class_id: u8) -> Option<usize> {
+    SETS.iter().position(|d| d.class_id == class_id)
+}
+
+/// The bag slot of a second off-class piece to trade with the one in `sel`, or why there is none.
+pub(super) fn transmute_partner(bag: &[Option<Item>], sel: usize, class_id: u8) -> Result<usize, &'static str> {
+    let own = own_set(class_id).ok_or("Your class has no tier set.")?;
+    let off = |it: &Item| set_of(&it.name).is_some_and(|(s, _)| s != own);
+    if !bag.get(sel).and_then(Option::as_ref).is_some_and(off) {
+        return Err("Only another class's set piece can be transmuted.");
+    }
+    bag.iter()
+        .enumerate()
+        .find(|(i, it)| *i != sel && it.as_ref().is_some_and(off))
+        .map(|(i, _)| i)
+        .ok_or("Needs a second set piece from another class in your bag.")
+}
+
+/// Trade the off-class pieces in `sel` and its partner for one piece of the hero's own set (a
+/// missing one when any is missing), at the better of their item levels; it lands in `sel`.
+pub(super) fn transmute(
+    rng: &mut Rng,
+    bag: &mut [Option<Item>],
+    gear: &[Option<Item>],
+    sel: usize,
+    class_id: u8,
+) -> Result<Item, &'static str> {
+    let other = transmute_partner(bag, sel, class_id)?;
+    let own = own_set(class_id).ok_or("Your class has no tier set.")?;
+    let ilvl = [sel, other]
+        .iter()
+        .filter_map(|&i| bag[i].as_ref().map(|it| it.item_level))
+        .max()
+        .unwrap_or(1);
+    bag[sel] = None;
+    bag[other] = None;
+    let held: Vec<String> = gear.iter().chain(bag.iter()).flatten().map(|it| it.name.clone()).collect();
+    let piece = make_piece(own, pick_piece(rng, own, &held, true), ilvl);
+    bag[sel] = Some(piece.clone());
+    Ok(piece)
+}
+
 /// How many distinct pieces of `set` are worn.
 pub(super) fn worn_count(gear: &[Option<Item>], set: usize) -> usize {
     SETS[set]
@@ -286,6 +334,24 @@ mod tests {
         assert_eq!(bonuses(&gear).len(), SETS[mage].two.len() + SETS[mage].four.len());
         let tip = tip_lines(gear[1].as_ref().unwrap(), &gear);
         assert!(tip[0].0.ends_with("(4/4)"));
+    }
+
+    #[test]
+    fn transmute_trades_two_off_class_pieces_for_a_missing_own_piece() {
+        let mut rng = Rng::default();
+        let warrior = 1;
+        let mut gear: [Option<Item>; 6] = Default::default();
+        for k in 0..3 {
+            gear[SET_SLOTS[k].index()] = Some(make_piece(0, k, 5));
+        }
+        let mut bag: Vec<Option<Item>> = vec![Some(make_piece(6, 0, 8)), None, Some(make_piece(0, 0, 3))];
+        assert!(transmute(&mut rng, &mut bag, &gear, 0, warrior).is_err(), "one off-class piece is not enough");
+        assert!(transmute_partner(&bag, 2, warrior).is_err(), "own-class pieces are not traded");
+        bag[1] = Some(make_piece(8, 2, 12));
+        let got = transmute(&mut rng, &mut bag, &gear, 0, warrior).unwrap();
+        assert_eq!(got.name, SETS[0].pieces[3], "the missing Sabatons");
+        assert_eq!(got.item_level, 12);
+        assert!(bag[1].is_none() && bag[0].as_ref().is_some_and(|it| it.name == got.name));
     }
 
     #[test]

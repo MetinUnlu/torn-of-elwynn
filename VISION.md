@@ -1174,3 +1174,20 @@ unique roll in `items::drop_items` (1.5% / 12% bosses, times 1 + magic find); th
 check looks at worn and bag items (not the stash). The F1 dev panel has **+Class Set** (all four
 pieces of the hero's class at its level) for trying the bonuses. Not seen in a window yet: the
 tooltip block and the hero's look in each armour type.
+
+### 12.2 Transmuting off-class pieces  **[shipped, first version]** (`sets::transmute`, forge)
+
+**Why.** A quarter of set drops belong to other classes. Without a use they are vendor trash that
+looks exciting for one second, which teaches the player to ignore the green banner. Diablo's
+Horadric Cube and PoE's vendor recipes turn that dead loot into progress.
+
+**Rules.** At Smith Argus, put another class's set piece on the anvil. If the bag holds a second
+off-class piece, a green **Transmute** button trades both, plus gold (100 + 10 x item level), for
+one piece of the hero's own set: a piece the hero neither wears nor carries if any is missing, else
+any piece. The new piece takes the better item level of the two given up and lands in the anvil's
+bag slot. Own-class pieces are never eaten, and nothing happens without a partner (the button
+says what is missing). Two off-class drops are worth one own-class piece, so the off-class share
+roughly doubles a set's speed without making the own-class drops pointless.
+
+**Not yet.** Choosing which piece to receive (a fair price would be three pieces), and
+transmuting stash items without moving them to the bag.

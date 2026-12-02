@@ -52,6 +52,8 @@ pub(super) enum ForgeAction {
     Unbench,
     /// Local mod (VISION 9.2): polish a support gem (+5% quality).
     Polish,
+    /// Local mod (VISION 12.2): two off-class set pieces for one of the hero's own set.
+    Transmute,
     Close,
 }
 
@@ -111,6 +113,30 @@ pub(super) fn forge_clicks(
             run.version += 1;
         }
         ForgeAction::Close => next.set(Phase::Playing),
+        ForgeAction::Transmute => {
+            let Some(i) = state.selected else { return };
+            let cost = run
+                .inv
+                .bag
+                .get(i)
+                .and_then(Option::as_ref)
+                .map_or(0, |it| super::sets::transmute_cost(it.item_level));
+            let class_id = run.class.id;
+            let msg = if run.gold < cost {
+                format!("Transmuting costs {cost} gold.")
+            } else {
+                let r = &mut *run;
+                match super::sets::transmute(&mut rng, &mut r.inv.bag, &r.inv.gear, i, class_id) {
+                    Ok(piece) => {
+                        r.gold -= cost;
+                        format!("Transmuted into {}!", piece.name)
+                    }
+                    Err(why) => why.to_string(),
+                }
+            };
+            run.banner = Some((msg, 3.0));
+            run.version += 1;
+        }
         ForgeAction::Polish => {
             let Some(i) = state.selected else { return };
             let gold = run.gold;
@@ -401,6 +427,48 @@ pub(super) fn build_forge(
                         ));
                         for &(stat, v) in &it.mods {
                             col.spawn(hud::text_bundle(f, items::mod_text(stat, v), 12.5, GREEN));
+                        }
+                        // Local mod (VISION 12.2): another class's set piece can be transmuted.
+                        let own = super::sets::own_set(run.class.id);
+                        if let (Some((s, _)), Some(own)) = (super::sets::set_of(&it.name), own) {
+                            if s != own {
+                                let sel = selected.map_or(0, |(i, _)| i);
+                                let cost = super::sets::transmute_cost(it.item_level);
+                                let partner = super::sets::transmute_partner(&run.inv.bag, sel, run.class.id);
+                                let ok = partner.is_ok() && run.gold >= cost;
+                                let note = match partner {
+                                    Ok(_) if run.gold < cost => format!("{cost}g (not enough gold)"),
+                                    Ok(_) => format!("{cost}g"),
+                                    Err(why) => why.to_string(),
+                                };
+                                col.spawn((
+                                    Button,
+                                    ForgeAction::Transmute,
+                                    Node {
+                                        margin: UiRect::top(Val::Px(4.0)),
+                                        padding: UiRect::all(Val::Px(7.0)),
+                                        flex_direction: FlexDirection::Column,
+                                        row_gap: Val::Px(2.0),
+                                        border: UiRect::all(Val::Px(1.5)),
+                                        border_radius: BorderRadius::all(Val::Px(4.0)),
+                                        ..default()
+                                    },
+                                    BackgroundColor(BTN_BG),
+                                    BorderColor::all(if ok { GREEN } else { EMPTY_EDGE }),
+                                ))
+                                .with_children(|l| {
+                                    l.spawn(hud::text_bundle(
+                                        f,
+                                        format!(
+                                            "Transmute: this and another class's set piece for a missing piece of {}",
+                                            super::sets::SETS[own].name
+                                        ),
+                                        13.0,
+                                        if ok { Color::WHITE } else { hud::DIM_GREY },
+                                    ));
+                                    l.spawn(hud::text_bundle(f, note, 12.0, if ok { hud::GOLD_TONE } else { RED }));
+                                });
+                            }
                         }
                         for what in [
                             Craft::Reforge,

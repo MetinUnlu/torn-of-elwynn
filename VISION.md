@@ -961,3 +961,10 @@ tier, rank 1, `200 + 40 x (tier - 1)` gold (about two thirds of a Normal Elwynn 
 goes straight to a free skill slot, else the bag; a full hero is told and not charged. Drops
 still matter: they are the only source of off-class skills, duplicates study ranks, and a found
 skill saves a tome's gold.
+
+**Two champion affixes that change the fight** (`enemies::VOLATILE`, `VAMPIRIC`). The five old
+affixes only moved numbers. **Volatile** packs burst a moment after each dies (1.2 s warning
+circle, 3.5 yd, twice their hit): melee heroes learn to step off the corpses, and a chain of
+kills becomes a field of circles. **Vampiric** packs heal 4% of their life with every blow that
+lands: kiting or bursting beats trading hits. The wake banner names the counter ("Volatile
+champions: they explode on death: step away from the corpses!") and the death recap explains it.

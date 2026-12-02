@@ -898,6 +898,7 @@ pub(super) fn apply_hits(
                 boss: en.boss,
                 area_boss: en.area_boss,
                 champion: en.champion > 0,
+                volatile: if en.champion == enemies::VOLATILE { en.damage * 2.0 } else { 0.0 },
             });
             run.kills += 1;
             run.trigger_events |= super::gems::Trigger::Kill.bit();

@@ -708,6 +708,7 @@ pub(super) fn death_recap(run: &Run) -> Option<String> {
         "bomb" => "Step out of the marked circles before the explosives burst.",
         "burrow" => "When the boss burrows, move: it bursts up where you stood.",
         "venom" => "A Healing Potion (Shift+1) cleanses Venom.",
+        "explosion" => "Volatile champions burst a moment after they die: step away.",
         _ => "Kite, drink a potion (Shift+1), or recall with T.",
     };
     Some(format!("Killed by {who}'s {how} ({dmg:.0} damage). {tip}"))

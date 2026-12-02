@@ -334,7 +334,7 @@ pub(super) fn road_events(
                     if !alive {
                         b.state = BoxState::Done;
                         for _ in 0..2 {
-                            loot.write(Loot { pos: b.pos, xp: 20, boss: true, area_boss: false, champion: true });
+                            loot.write(Loot { pos: b.pos, xp: 20, boss: true, area_boss: false, champion: true, volatile: 0.0 });
                         }
                         if let Some(e) = b.entity.take() {
                             commands.entity(e).despawn();

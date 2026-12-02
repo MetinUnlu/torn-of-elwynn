@@ -83,6 +83,7 @@ character** from the pause menu shows the new start; old saves keep their skills
 11. **Gem quality**: dropped supports show "Quality N%"; select one at the forge and Polish it
     (+5%, up to 20%). Socket tooltips show quality too.
 12. **Arcanist Lyra**: a "Skill Tomes" shelf under the support gems (four unowned class skills).
+14. **Champions**: Volatile packs leave burst circles where they die; Vampiric packs heal on hit.
 13. **Death**: respawning now also costs 5% of the level's XP in Normal (more in later cycles).
 
 What to watch for: the forge window is now 1010 px wide (three columns); check it fits your
@@ -91,9 +92,10 @@ needs a different hiding trick.
 
 ## Still to do (designed, not built)
 
-- **Save the loot filter mode and the return point** across sessions.
-- **Balance pass** after density, tiers and the bigger tree: monsters were already too weak for a
-  geared hero (AGENTS item 29).
+- **Tune by playing**: every number from the balance pass is a first guess (`balance.rs` lists the
+  knobs). The model test keeps the per-map targets honest when a knob moves.
+- **Duskwood's "light dims"** part of the Night Terror twist (needs a lighting hook).
+- **Co-op with the brother** (VISION 9.3): scope with the owner first.
 
 ## Working notes
 

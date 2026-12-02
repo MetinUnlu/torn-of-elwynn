@@ -630,6 +630,7 @@ pub(super) fn track_atlas(
                 boss: true,
                 area_boss: false,
                 champion: true,
+                volatile: 0.0,
             });
         }
         run.banner = Some((

@@ -234,6 +234,8 @@ pub(super) struct Loot {
     pub area_boss: bool,
     /// Local mod: a champion's kill, worth better loot.
     pub champion: bool,
+    /// Local mod: a Volatile champion's death burst damage (0 for none).
+    pub volatile: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -282,13 +284,29 @@ fn radius_for(def: &EnemyDef) -> f32 {
 }
 
 /// Local mod: champion pack affixes, PoE's magic monsters. `(name, hp, damage, speed, size)`.
-pub(super) const CHAMPION_AFFIXES: [(&str, f32, f32, f32, f32); 5] = [
+pub(super) const CHAMPION_AFFIXES: [(&str, f32, f32, f32, f32); 7] = [
     ("Swift", 1.2, 1.0, 1.5, 1.1),
     ("Brutal", 1.3, 1.7, 1.0, 1.15),
     ("Armored", 2.2, 1.0, 0.95, 1.15),
     ("Giant", 1.7, 1.3, 0.85, 1.4),
     ("Frenzied", 1.3, 1.3, 1.25, 1.1),
+    // Local mod: two affixes that change how a pack is fought, not just its numbers.
+    ("Volatile", 1.2, 1.1, 1.0, 1.1),
+    ("Vampiric", 1.4, 1.15, 1.0, 1.1),
 ];
+/// Local mod: a Volatile champion bursts a moment after it dies (2x its hit, 3.5 yd).
+pub(super) const VOLATILE: u8 = 6;
+/// Local mod: a Vampiric champion heals 4% of its life with every blow that lands.
+pub(super) const VAMPIRIC: u8 = 7;
+
+/// The wake banner's advice for a champion pack.
+pub(super) fn champion_hint(champion: u8) -> &'static str {
+    match champion {
+        VOLATILE => "they explode on death: step away from the corpses",
+        VAMPIRIC => "their blows heal them: burst them down",
+        _ => "double XP, better loot",
+    }
+}
 
 /// Local mod: PoE-style map modifiers for road tiers 2 and up: `(name, monster hp, damage, speed,
 /// extra pack members, magic find)`. Each one makes the road harder and its loot better.
@@ -1027,7 +1045,7 @@ pub(super) fn move_enemies(
         e.aggro = waking.contains(&e.camp) && dist <= LEASH_RADIUS;
         if e.aggro && !was && !e.boss && run.banner.is_none() {
             if let Some(name) = champion_name(e.champion) {
-                run.banner = Some((format!("{name} champions! Double XP, better loot."), 2.5));
+                run.banner = Some((format!("{name} champions: {}!", champion_hint(e.champion)), 2.5));
             }
         }
         if e.aggro && !was && e.boss {
@@ -1123,6 +1141,9 @@ pub(super) fn move_enemies(
             e.attack_cd = if e.boss { 1.0 } else { 1.3 };
             let raw = e.damage * e.weaken;
             let taken = hero::hurt_hero_by(&mut run, raw, e.def.name, "attack");
+            if e.champion == VAMPIRIC && taken > 0.0 {
+                e.hp = (e.hp + e.max_hp * 0.04).min(e.max_hp);
+            }
             if e.area_boss && taken > 0.0 {
                 run.boss_struck = run.boss_struck.saturating_add(1);
             }
@@ -1265,9 +1286,14 @@ pub(super) fn drop_loot(
     mut rng: ResMut<Rng>,
     mut run: ResMut<Run>,
     mut gems: Query<&mut Gem>,
+    mut pools: ResMut<super::road_events::PoolRequests>,
 ) {
     let mut count = gems.iter().count();
     for d in drops.read() {
+        // Local mod: a Volatile champion's corpse bursts after a short warning.
+        if d.volatile > 0.0 {
+            pools.0.push(super::road_events::PoolReq::burst(d.pos, d.volatile, 3.5, 1.2, "explosion"));
+        }
         // Local mod: crafting orbs from champions (6%) and bosses (always one).
         if d.boss || (d.champion && rng.f32() < 0.06) {
             let orb = rng.index(super::forge::ORB_NAMES.len()) as u8;

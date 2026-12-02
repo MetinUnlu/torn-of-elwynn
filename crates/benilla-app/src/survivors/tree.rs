@@ -12,10 +12,10 @@ use bevy::prelude::*;
 use super::data::Stat;
 use super::{hud, Phase, Run};
 
-pub(super) const TREE_SIZE: f32 = 3500.0;
-pub(super) const CENTER: f32 = 1750.0;
-/// Words in `Run::tree`: room for 1024 nodes. Older saves wrote 4 or 8 words and still load.
-pub(super) const TREE_WORDS: usize = 16;
+pub(super) const TREE_SIZE: f32 = 4900.0;
+pub(super) const CENTER: f32 = 2450.0;
+/// Words in `Run::tree`: room for 2048 nodes. Older saves wrote 4, 8 or 16 words and still load.
+pub(super) const TREE_WORDS: usize = 32;
 /// The clear gap kept between the edges of any two node circles.
 const NODE_GAP: f32 = 14.0;
 
@@ -600,6 +600,7 @@ fn build_graph() -> Graph {
 
     // Local mod (VISION 8.10, third growth): two outer rings beyond the far keystones, appended
     // last so every saved allocation keeps its index.
+    let mut ring5_hubs: Vec<Vec<usize>> = Vec::new();
     for (w, (sector, base_deg, ring4, ring5)) in [
         (Sector::Strength, -150.0f32, &STR_RING4, &STR_RING5),
         (Sector::Agility, -30.0, &AGI_RING4, &AGI_RING5),
@@ -614,15 +615,63 @@ fn build_graph() -> Graph {
             let from = (((off + 40.0) / 20.0).round() as usize).min(4);
             hubs4.push(wheel(&mut nodes, &mut links, ring3_hubs[w][from], base_deg + off, 1400.0, 1300.0, sector, theme));
         }
+        let mut hubs5 = Vec::new();
         for (k, &theme) in ring5.iter().enumerate() {
             let off = -40.0 + 20.0 * k as f32;
             let from = (((off + 48.0) / 16.0).round() as usize).min(6);
-            wheel(&mut nodes, &mut links, hubs4[from], base_deg + off, 1600.0, 1505.0, sector, theme);
+            hubs5.push(wheel(&mut nodes, &mut links, hubs4[from], base_deg + off, 1600.0, 1505.0, sector, theme));
         }
+        ring5_hubs.push(hubs5);
     }
+    let mut hybrid_ring3 = Vec::new();
     for (k, &from) in hybrid_ring2.iter().enumerate() {
         let deg = [-90.0, 30.0, 150.0][k];
-        wheel(&mut nodes, &mut links, from, deg, 1400.0, 1300.0, Sector::Hybrid, HYBRID_RING3[k]);
+        hybrid_ring3.push(wheel(&mut nodes, &mut links, from, deg, 1400.0, 1300.0, Sector::Hybrid, HYBRID_RING3[k]));
+    }
+
+    // Local mod (VISION 8.10, fourth growth): two more rings per wing (9 wheels at 1,850, 11 at
+    // 2,100), two hybrid rings, and one apex keystone per wing at 2,330; appended last so every
+    // saved allocation keeps its index.
+    for (w, (sector, base_deg, ring6, ring7, apex)) in [
+        (Sector::Strength, -150.0f32, &STR_RING6, &STR_RING7, STR_APEX),
+        (Sector::Agility, -30.0, &AGI_RING6, &AGI_RING7, AGI_APEX),
+        (Sector::Intelligence, 90.0, &INT_RING6, &INT_RING7, INT_APEX),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut hubs6 = Vec::new();
+        for (k, &theme) in ring6.iter().enumerate() {
+            let off = -48.0 + 12.0 * k as f32;
+            let from = (((off + 40.0) / 20.0).round().max(0.0) as usize).min(4);
+            hubs6.push(wheel(&mut nodes, &mut links, ring5_hubs[w][from], base_deg + off, 1850.0, 1745.0, sector, theme));
+        }
+        let mut hubs7 = Vec::new();
+        for (k, &theme) in ring7.iter().enumerate() {
+            let off = -50.0 + 10.0 * k as f32;
+            let from = (((off + 48.0) / 12.0).round().max(0.0) as usize).min(8);
+            hubs7.push(wheel(&mut nodes, &mut links, hubs6[from], base_deg + off, 2100.0, 1995.0, sector, theme));
+        }
+        let (name, stat, value) = apex;
+        let t = base_deg.to_radians();
+        nodes.push(NodeDef {
+            name,
+            stat,
+            value,
+            x: CENTER + t.cos() * 2330.0,
+            y: CENTER + t.sin() * 2330.0,
+            notable: true,
+            keystone: true,
+            sector,
+        });
+        let k = nodes.len() - 1;
+        links.push((hubs7[4], k));
+        links.push((hubs7[6], k));
+    }
+    for (k, &from) in hybrid_ring3.iter().enumerate() {
+        let deg = [-90.0, 30.0, 150.0][k];
+        let h4 = wheel(&mut nodes, &mut links, from, deg, 1850.0, 1745.0, Sector::Hybrid, HYBRID_RING4[k]);
+        wheel(&mut nodes, &mut links, h4, deg, 2100.0, 1995.0, Sector::Hybrid, HYBRID_RING5[k]);
     }
 
     relax(&mut nodes);
@@ -677,6 +726,95 @@ const INT_RING5: [Theme; 5] = [
     ("Divine Spirit", Stat::Intelligence, 20.0),
     ("Tranquility", Stat::Regen, 2.5),
 ];
+// ---- Local mod (VISION 8.10, fourth growth): rings 6 and 7, the apex keystones ----
+
+const STR_RING6: [Theme; 9] = [
+    ("Thunderfury's Echo", Stat::Damage, 22.0),
+    ("Ironforge Bulwark", Stat::Armor, 11.0),
+    ("Warchief's Blessing", Stat::MaxHp, 0.18),
+    ("Rend and Tear", Stat::PhysAmp, 0.24),
+    ("Last Stand", Stat::Fortify, 0.06),
+    ("Shockwave", Stat::Area, 0.18),
+    ("Bladestorm", Stat::DoubleHit, 0.11),
+    ("Blood Craze", Stat::LifeLeech, 0.018),
+    ("Spiked Pauldrons", Stat::Thorns, 14.0),
+];
+const STR_RING7: [Theme; 11] = [
+    ("Might of Stormwind", Stat::Strength, 24.0),
+    ("Onslaught", Stat::Damage, 24.0),
+    ("Bastion of Lordaeron", Stat::Armor, 12.0),
+    ("Heart of the Mountain", Stat::MaxHp, 0.20),
+    ("Sundering Blows", Stat::PhysAmp, 0.26),
+    ("Unyielding", Stat::Fortify, 0.07),
+    ("Shattering Throw", Stat::BossDamage, 0.12),
+    ("Rampage", Stat::DoubleHit, 0.12),
+    ("Victory Rush", Stat::LifeOnKill, 6.0),
+    ("Avatar", Stat::Area, 0.20),
+    ("Gladiator's Resolve", Stat::Regen, 2.6),
+];
+const AGI_RING6: [Theme; 9] = [
+    ("Cold Blood", Stat::CritMult, 0.40),
+    ("Rapid Fire", Stat::Haste, 0.13),
+    ("Trueshot Aura", Stat::Crit, 0.09),
+    ("Cloak of Shadows", Stat::Dodge, 0.10),
+    ("Sprint", Stat::Speed, 0.13),
+    ("Lacerate", Stat::PhysAmp, 0.24),
+    ("Flurry of Steel", Stat::DoubleHit, 0.11),
+    ("Long Shot", Stat::Reach, 0.16),
+    ("Treasure Hunter", Stat::MagicFind, 0.12),
+];
+const AGI_RING7: [Theme; 11] = [
+    ("Grace of the Elune", Stat::Agility, 24.0),
+    ("Marked for Death", Stat::Crit, 0.10),
+    ("Ambush", Stat::CritMult, 0.45),
+    ("Aspect of the Cheetah", Stat::Speed, 0.14),
+    ("Vanish", Stat::Dodge, 0.11),
+    ("Barrage", Stat::Haste, 0.14),
+    ("Hemorrhage", Stat::PhysAmp, 0.26),
+    ("Throat Slit", Stat::BossDamage, 0.12),
+    ("Feeding Frenzy", Stat::LifeOnKill, 6.0),
+    ("Fan of Knives", Stat::Area, 0.18),
+    ("Eagle Eye", Stat::Reach, 0.18),
+];
+const INT_RING6: [Theme; 9] = [
+    ("Combustion", Stat::FireAmp, 0.30),
+    ("Shatter", Stat::FrostAmp, 0.30),
+    ("Shadowform", Stat::ShadowAmp, 0.30),
+    ("Holy Fire", Stat::HolyAmp, 0.30),
+    ("Moonkin Form", Stat::NatureAmp, 0.30),
+    ("Arcane Power", Stat::SpellAmp, 0.24),
+    ("Presence of Mind", Stat::Haste, 0.12),
+    ("Mana Spring", Stat::Regen, 2.6),
+    ("Ice Barrier", Stat::Fortify, 0.06),
+];
+const INT_RING7: [Theme; 11] = [
+    ("Wisdom of Dalaran", Stat::Intelligence, 24.0),
+    ("Pyroclasm", Stat::FireAmp, 0.32),
+    ("Winter's Chill", Stat::FrostAmp, 0.32),
+    ("Soul Fire", Stat::ShadowAmp, 0.32),
+    ("Lightwell", Stat::HolyAmp, 0.32),
+    ("Starfall", Stat::NatureAmp, 0.32),
+    ("Arcane Brilliance", Stat::SpellAmp, 0.26),
+    ("Icy Veins", Stat::Haste, 0.13),
+    ("Blizzard's Eye", Stat::Area, 0.20),
+    ("Mana Shield", Stat::MaxHp, 0.16),
+    ("Fortune of the Kirin Tor", Stat::MagicFind, 0.12),
+];
+const HYBRID_RING4: [Theme; 3] = [
+    ("Warden's Vigil", Stat::Dodge, 0.10),
+    ("Shaman's Fury", Stat::NatureAmp, 0.28),
+    ("Crusader's Zeal", Stat::HolyAmp, 0.28),
+];
+const HYBRID_RING5: [Theme; 3] = [
+    ("Shadow and Blade", Stat::CritMult, 0.42),
+    ("Elemental Mastery", Stat::SpellAmp, 0.26),
+    ("Ashbringer's Oath", Stat::Damage, 24.0),
+];
+/// The apex keystones, one at the far tip of each wing.
+const STR_APEX: Theme = ("Avatar of War", Stat::Damage, 40.0);
+const AGI_APEX: Theme = ("Thousand Cuts", Stat::DoubleHit, 0.25);
+const INT_APEX: Theme = ("Archmage's Ascension", Stat::SpellAmp, 0.40);
+
 const HYBRID_RING3: [Theme; 3] = [
     ("Cleave and Volley", Stat::Area, 0.16),
     ("Spellsword", Stat::SpellAmp, 0.18),
@@ -851,6 +989,12 @@ fn theme_minor(stat: Stat) -> &'static str {
         Stat::Dodge => "Evasion",
         Stat::Regen => "Renewal",
         Stat::LifeLeech => "Bloodletting",
+        Stat::Fortify => "Steadfast",
+        Stat::Thorns => "Spiked",
+        Stat::MagicFind => "Fortune",
+        Stat::LifeOnKill => "Carrion",
+        Stat::Reach => "Long Arm",
+        Stat::BossDamage => "Giantslayer",
         _ => "Attunement",
     }
 }
@@ -1530,7 +1674,8 @@ mod tests {
 
     #[test]
     fn tree_has_940_plus_connected_nodes_within_bitset() {
-        assert!(NODES.len() >= 940, "expected >= 940 nodes, got {}", NODES.len());
+        // Local mod (VISION 8.10, fourth growth): ~1,500 nodes.
+        assert!(NODES.len() >= 1400, "expected >= 1400 nodes, got {}", NODES.len());
         assert!(NODES.len() <= TREE_WORDS * 64 - 1, "exceeded the bitset");
 
         let mut seen = HashSet::new();
@@ -1593,6 +1738,10 @@ pub(super) fn keystone_extras(name: &str) -> &'static [(Stat, f32)] {
         "Eagle's Talons" => &[(Stat::Crit, 0.10), (Stat::Haste, -0.10)],
         "Elemental Overload" => &[(Stat::FireAmp, 0.30), (Stat::FrostAmp, 0.30), (Stat::MaxHp, -0.15)],
         "Mind over Matter" => &[(Stat::Fortify, 0.15), (Stat::MaxHp, 0.10), (Stat::Might, -0.10)],
+        // Local mod (VISION 8.10, fourth growth): the apex keystones, the biggest prices.
+        "Avatar of War" => &[(Stat::Area, 0.25), (Stat::Fortify, 0.10), (Stat::Speed, -0.15), (Stat::Haste, -0.10)],
+        "Thousand Cuts" => &[(Stat::Haste, 0.20), (Stat::Crit, 0.05), (Stat::Damage, -15.0)],
+        "Archmage's Ascension" => &[(Stat::SkillLevels, 1.0), (Stat::Area, 0.15), (Stat::MaxHp, -0.20)],
         _ => &[],
     }
 }

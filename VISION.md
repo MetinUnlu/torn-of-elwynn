@@ -1070,3 +1070,33 @@ class, written on each new find and never before it has been read. Finished sets
 2. 11.1 objectives (data plus a header line; unit-testable conditions).
 3. 11.4 collection (save format plus one sheet tab).
 4. 11.2 pinnacle (reuses the twists; needs objectives' "run state" plumbing first).
+
+### 8.10 (fourth growth) The tree past 1,500 nodes  **[shipped]** (`tree.rs`)
+
+**Why.** The owner asked for a tree "many many times" bigger. The third growth reached ~980 nodes
+against a 1,024-node save mask; a PoE-sized tree needs room to wander, and the late game (Nightmare,
+Hell, Torment: levels 40-90) needs somewhere for 60+ more points to go.
+
+**Shape.** Each wing (Strength left, Agility right, Intelligence bottom) gains:
+- **Ring 6**: nine cluster wheels at radius 1,850, 12 degrees apart, each fed by the nearest
+  ring-5 wheel. Themes widen the wing's identity with stats the inner rings barely touched:
+  Strength gets Fortify, Thorns and Life Leech wheels; Agility gets Reach and Magic Find;
+  Intelligence gets Haste, Regen and Fortify (a caster's defence).
+- **Ring 7**: eleven wheels at radius 2,100, 10 degrees apart, fed by ring 6: the strongest
+  notables (an attribute wheel worth +24, element wheels at +32%, Boss Damage and Life on Kill).
+- **An apex keystone** at the very tip (radius 2,330), reached through ring 7's middle wheels:
+  - *Avatar of War* (+40 damage, +25% area, +10% fortify; price -15% speed, -10% haste)
+  - *Thousand Cuts* (+25% double hit, +20% haste, +5% crit; price -15 flat damage)
+  - *Archmage's Ascension* (+40% spell amp, +1 to all skills, +15% area; price -20% life)
+- **Hybrid** seams gain rings 4 and 5 (Warden's Vigil and Shadow and Blade between Strength and
+  Agility, Shaman's Fury and Elemental Mastery between Agility and Intelligence, Crusader's Zeal
+  and Ashbringer's Oath between Intelligence and Strength).
+
+New minor names for the new stats: Steadfast (fortify), Spiked (thorns), Fortune (magic find),
+Carrion (life on kill), Long Arm (reach), Giantslayer (boss damage).
+
+**Engineering.** 63 wheels of 8 nodes plus 3 keystones (~530 nodes) appended after every existing
+node, so saved allocations keep their indices. `TREE_WORDS` 16 -> 32 (2,048 nodes; older saves
+with fewer words still load), canvas 3,500 -> 4,900 px (`CENTER` 2,450). The existing tests now
+guard the bigger tree: no two nodes closer than their radii plus the gap, every node reachable
+from the Origin, every keystone with a bonus and a price, the count at 1,400 or more.

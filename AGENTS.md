@@ -361,6 +361,8 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     signature sets worth +1% magic find each, in `survivors-collection.txt`.
 65. **Pinnacle** (VISION 11.2): Pinnacle Keys from Hell+ Silithus bosses open a pack-free Gurubashi
     Arena at tier 24 whose boss runs all six twists by life phase; two signature uniques drop.
+66. **Tree fourth growth** (`tree.rs`, VISION 8.10): rings 6-7 per wing, hybrid rings 4-5, three apex
+    keystones; ~1,500 nodes, `TREE_WORDS = 32`, canvas 4,900 px. Not looked at in a window.
 
 ## Known issues / not verified
 

@@ -753,7 +753,13 @@ pub(super) fn spawn_enemies(
 
         spawner.packs.clear();
         // Local mod (VISION 8.3): a continuous flow of groups instead of evenly spaced camps.
-        for g in plan_groups(total_len, map_effect(&run).3, run.tier, &mut rng) {
+        // Local mod (VISION 11.2): the Pinnacle road holds no packs, only its boss.
+        let plan = if run.pinnacle {
+            Vec::new()
+        } else {
+            plan_groups(total_len, map_effect(&run).3, run.tier, &mut rng)
+        };
+        for g in plan {
             let (base, dir) = sample_at(g.at);
             let perp = Vec3::new(-dir.z, 0.0, dir.x);
             spawner.packs.push(RoadPack {
@@ -866,10 +872,10 @@ pub(super) fn spawn_enemies(
     }
 
     // Local mod (VISION 9.1): the Pack Leader calls champion adds at 75% and 40% life.
-    if twists.has(super::boss_twists::PACK_LEADER)
-        && (spawner.boss_calls as usize) < super::boss_twists::CALLS.len()
-    {
-        let mark = super::boss_twists::CALLS[spawner.boss_calls as usize];
+    // The Pinnacle's Pack Leader phase is its first sixth of life: one call inside it.
+    let calls: &[f32] = if run.pinnacle { &[0.92] } else { &super::boss_twists::CALLS };
+    if twists.has(super::boss_twists::PACK_LEADER) && (spawner.boss_calls as usize) < calls.len() {
+        let mark = calls[spawner.boss_calls as usize];
         let hurt = enemies
             .iter()
             .find(|(e, _)| e.area_boss && !e.dead && e.hp < e.max_hp * mark)

@@ -914,6 +914,19 @@ pub(super) fn apply_hits(
             if en.area_boss {
                 run.bosses += 1;
                 run.road_boss_slain = true;
+                // Local mod (VISION 11.2): a Hell Silithus boss leaves a Pinnacle Key; the
+                // Pinnacle counts its wins.
+                if run.key_map {
+                    run.key_map = false;
+                    run.pinnacle_keys += 1;
+                    run.obj_msg = Some(format!(
+                        "A Pinnacle Key! ({} held) Use it at the Map Device.",
+                        run.pinnacle_keys
+                    ));
+                }
+                if run.pinnacle {
+                    run.pinnacle_wins += 1;
+                }
                 // Local mod (VISION 8.20): the map's summary; the exit portal leads home.
                 run.banner = Some((
                     format!(

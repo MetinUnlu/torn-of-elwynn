@@ -81,6 +81,26 @@ pub(super) fn venom_dps(max_hp: f32, stacks: u8) -> f32 {
     max_hp * 0.02 * f32::from(stacks)
 }
 
+// ---- Local mod (VISION 11.2): the Pinnacle ----
+
+/// The arena the Pinnacle is fought in (an `ATLAS_PATH` index: Gurubashi Arena).
+pub(super) const PINNACLE_MAP: usize = 3;
+/// The map whose Hell-or-later clear drops a Pinnacle Key (Silithus).
+pub(super) const KEY_MAP: usize = 5;
+/// The Pinnacle's tier: Torment I's last map (area level ~82).
+pub(super) const PINNACLE_TIER: u32 = 24;
+
+/// The Pinnacle boss's phase (a twist index) at `life` (0..1): one twist per sixth of its life,
+/// in campaign order: Pack Leader, Explosives, Night Terror, Venom, Eruption, Burrow.
+pub(super) fn pinnacle_phase(life: f32) -> usize {
+    (((1.0 - life.clamp(0.0, 1.0)) * TWISTS.len() as f32) as usize).min(TWISTS.len() - 1)
+}
+
+/// Whether clearing campaign map `k` in cycle `cycle` earns a Pinnacle Key.
+pub(super) fn earns_key(k: usize, cycle: usize) -> bool {
+    k == KEY_MAP && cycle >= 2
+}
+
 /// The road boss's active twists, refreshed every frame (empty in town and off the atlas).
 #[derive(Resource, Default)]
 pub(super) struct ActiveTwists {
@@ -129,6 +149,19 @@ pub(super) fn boss_twists(
     let on_road = matches!(run.area, AreaMode::Road { .. });
     let k = waypoint::map_of(selection.stage);
     let (list, cycle) = match (on_road, k) {
+        // Local mod (VISION 11.2): the Pinnacle runs every twist, one per sixth of its life.
+        (true, Some(_)) if run.pinnacle => {
+            let life = bosses
+                .iter()
+                .find(|(_, _, e, _)| e.area_boss && !e.dead)
+                .map_or(1.0, |(_, _, e, _)| e.hp / e.max_hp.max(1.0));
+            let phase = pinnacle_phase(life);
+            if run.pinnacle_phase != phase as u8 && bosses.iter().any(|(_, _, e, _)| e.area_boss && e.aggro) {
+                run.pinnacle_phase = phase as u8;
+                run.banner = Some((format!("The Pinnacle shifts: {}!", TWISTS[phase].0), 2.5));
+            }
+            (vec![phase], 2)
+        }
         (true, Some(k)) => {
             let c = cycle_of(run.tier);
             (twists(k, c), c)
@@ -196,7 +229,8 @@ pub(super) fn boss_twists(
         let life = e.hp / e.max_hp.max(1.0);
 
         if active.has(BURROW) {
-            let marks = burrow_marks(cycle);
+            // The Pinnacle's burrow phase is its last sixth of life: marks inside it.
+            let marks: &[f32] = if run.pinnacle { &[0.15, 0.10, 0.05] } else { burrow_marks(cycle) };
             if (e.burrows as usize) < marks.len() && life < marks[e.burrows as usize] {
                 e.burrows += 1;
                 e.burrow = BURROW_SECS * warn;
@@ -288,6 +322,19 @@ mod tests {
             assert_ne!(t[0], t[1]);
         }
         assert_eq!(TWISTS.len(), waypoint::ATLAS_PATH.len());
+    }
+
+    #[test]
+    fn the_pinnacle_walks_every_twist_in_order() {
+        assert_eq!(pinnacle_phase(1.0), 0);
+        assert_eq!(pinnacle_phase(0.8), 1);
+        assert_eq!(pinnacle_phase(0.5), 3);
+        assert_eq!(pinnacle_phase(0.01), 5);
+        assert_eq!(pinnacle_phase(0.0), 5);
+        assert!(earns_key(KEY_MAP, 2) && earns_key(KEY_MAP, 4));
+        assert!(!earns_key(KEY_MAP, 1) && !earns_key(0, 2));
+        assert_eq!(waypoint::ATLAS_PATH[PINNACLE_MAP], "Gurubashi Arena");
+        assert_eq!(waypoint::ATLAS_PATH[KEY_MAP], "Gates of Ahn'Qiraj");
     }
 
     #[test]

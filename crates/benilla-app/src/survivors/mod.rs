@@ -615,6 +615,13 @@ pub(super) struct Run {
     pub obj_msg: Option<String>,
     /// Local mod (VISION 11.4): magic find from finished Collection sets (account-wide).
     pub collection_mf: f32,
+    /// Local mod (VISION 11.2): Pinnacle Keys held, Pinnacles won, whether this road is the
+    /// Pinnacle, its current phase, and whether this road's boss earns a key.
+    pub pinnacle_keys: u32,
+    pub pinnacle_wins: u32,
+    pub pinnacle: bool,
+    pub pinnacle_phase: u8,
+    pub key_map: bool,
 }
 
 impl Default for Run {
@@ -693,6 +700,11 @@ impl Default for Run {
             obj_shrines: (0, 0),
             obj_msg: None,
             collection_mf: 0.0,
+            pinnacle_keys: 0,
+            pinnacle_wins: 0,
+            pinnacle: false,
+            pinnacle_phase: 0,
+            key_map: false,
             road_boss_slain: false,
         }
     }

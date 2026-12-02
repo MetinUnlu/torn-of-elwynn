@@ -1693,12 +1693,12 @@ pub(super) const BOSS_UNIQUES: [[&str; 3]; 6] = [
 /// The chance a map boss drops one of its signature uniques (on top of its normal loot).
 pub(super) const SIGNATURE_CHANCE: f32 = 0.25;
 
-/// A unique by name, if it exists.
 /// Local mod (VISION 11.4): every unique's name, for the Collection.
 pub(super) fn unique_names() -> Vec<&'static str> {
     UNIQUES.iter().map(|u| u.name).collect()
 }
 
+/// A unique by name, if it exists.
 pub(super) fn roll_named_unique(rng: &mut Rng, name: &str, item_level: u32) -> Option<Item> {
     let u = UNIQUES.iter().find(|u| u.name == name)?;
     Some(make_unique(rng, u, item_level))
@@ -1791,6 +1791,18 @@ pub(super) fn drop_items(
             spawn_ground(&mut commands, run.guid(), d.pos - Vec3::X * 0.8, item);
         }
         // Local mod (VISION 8.22): a map boss may drop one of its signature uniques.
+        // Local mod (VISION 11.2): the Pinnacle drops two signature uniques from any map's set.
+        if d.area_boss && run.pinnacle {
+            for n in 0..2 {
+                let set = &BOSS_UNIQUES[rng.index(BOSS_UNIQUES.len())];
+                let name = set[rng.index(set.len())];
+                if let Some(item) = roll_named_unique(&mut rng, name, ilvl + 3) {
+                    let off = if n == 0 { Vec3::Z * 2.2 } else { -Vec3::Z * 2.2 };
+                    spawn_ground(&mut commands, run.guid(), d.pos + off, item);
+                }
+            }
+            run.banner = Some(("The Twisted Champion falls! Two signature uniques drop.".into(), 4.5));
+        }
         if d.area_boss && rng.f32() < SIGNATURE_CHANCE {
             if let Some(k) = super::waypoint::map_of(stage) {
                 let name = BOSS_UNIQUES[k][rng.index(3)];

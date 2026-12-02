@@ -89,6 +89,8 @@ character** from the pause menu shows the new start; old saves keep their skills
     objective (e.g. "Objective: Champion Hunt 0/8"); kill the boss and read the result banner.
 16. **Collection (`U`)**: the card on the right; pick up a unique (F1 dev panel can drop one) and
     see it logged with the map and tier.
+17. **Pinnacle**: give yourself a key quickly by editing the save (`pinnacle	1	0` line in
+    `survivors-save-<class>.txt`), then the Map Device's Pinnacle row. Watch the six phase banners.
 
 What to watch for: the forge window is now 1010 px wide (three columns); check it fits your
 screen. The Burrow hides the boss with `Visibility::Hidden`; if the boss model still shows, it

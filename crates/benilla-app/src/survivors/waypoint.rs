@@ -143,6 +143,8 @@ pub(super) enum WaypointAction {
     Cycle(usize),
     /// Toggle corrupting the next map (VISION 8.19).
     Corrupt,
+    /// Local mod (VISION 11.2): spend a Pinnacle Key.
+    Pinnacle,
     Close,
 }
 
@@ -363,6 +365,20 @@ pub(super) fn build_waypoints(
                     row(panel, f, WaypointAction::Locked(k), &title, &sub, RED, true);
                 }
             }
+            // Local mod (VISION 11.2): the Pinnacle row.
+            row(
+                panel,
+                f,
+                WaypointAction::Pinnacle,
+                &format!("Pinnacle: the Twisted Champion  (keys: {})", run.pinnacle_keys),
+                &format!(
+                    "Gurubashi Arena, Tier {}, no packs: one boss that runs all six boss twists in turn. Drops two signature uniques. Keys drop from Silithus in Hell or later.{}",
+                    super::boss_twists::PINNACLE_TIER,
+                    if run.pinnacle_wins > 0 { format!(" Won {} times.", run.pinnacle_wins) } else { String::new() }
+                ),
+                if run.pinnacle_keys > 0 { GOLD } else { DIM },
+                run.pinnacle_keys == 0,
+            );
             row(
                 panel,
                 f,
@@ -453,6 +469,12 @@ fn clear_road(
     }
     run.road_seeded = false;
     run.road_boss_slain = false;
+    // Local mod (VISION 11.2): leaving the Pinnacle forfeits it (and its way back).
+    if run.pinnacle {
+        run.pinnacle = false;
+        run.return_point = None;
+    }
+    run.key_map = false;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -479,7 +501,23 @@ pub(super) fn waypoint_clicks(
         return;
     };
     let stage = selection.stage.min(data::MAPS.len() - 1);
+    // Local mod (VISION 11.2): a Pinnacle Key opens Gurubashi Arena as the Pinnacle.
+    let mut pinnacle_now = false;
+    let action = match action {
+        WaypointAction::Pinnacle if run.pinnacle_keys == 0 => {
+            run.banner = Some(("Clear Silithus in Hell (or later) to earn a Pinnacle Key.".into(), 3.0));
+            run.version += 1;
+            return;
+        }
+        WaypointAction::Pinnacle => {
+            run.pinnacle_keys -= 1;
+            pinnacle_now = true;
+            WaypointAction::Map(super::boss_twists::PINNACLE_MAP)
+        }
+        a => a,
+    };
     match action {
+        WaypointAction::Pinnacle => {}
         WaypointAction::Close => next.set(Phase::Playing),
         WaypointAction::Corrupt => {
             device.corrupt = !device.corrupt;
@@ -540,6 +578,16 @@ pub(super) fn waypoint_clicks(
             run.map_kills = run.kills;
             // Local mod (VISION 11.1): every opened map rolls an objective.
             super::objectives::roll(&mut run, &mut rng);
+            // Local mod (VISION 11.2): the Pinnacle (no packs, no objective, its own tier), and
+            // whether this boss earns a key.
+            run.pinnacle = pinnacle_now;
+            run.pinnacle_phase = 0;
+            run.key_map = !pinnacle_now && super::boss_twists::earns_key(k, device.cycle);
+            if pinnacle_now {
+                run.tier = super::boss_twists::PINNACLE_TIER;
+                run.objective = 0;
+            }
+            let tier = run.tier;
             // A corruption adds one modifier the tier does not already roll.
             run.corruption = None;
             if device.corrupt {

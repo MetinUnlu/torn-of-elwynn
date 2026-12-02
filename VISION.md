@@ -1006,7 +1006,7 @@ settles the moment the boss falls and is announced after the boss's banner. Not 
 the Map Device row before travel, and Torment's second objective. Not saved: an objective lives
 for the map session (like the road itself).
 
-### 11.2 A Pinnacle Fight for Torment  **[designed]**
+### 11.2 A Pinnacle Fight for Torment  **[shipped, first version]** (`boss_twists::pinnacle_*`)
 
 **Why.** Torment repeats forever; it needs a summit. Diablo's Uber bosses: a fight you build a
 character *for*.
@@ -1017,6 +1017,18 @@ twists** in sequence (a phase per 1/6 of its life: Pack Leader adds -> bombs -> 
 eruption -> burrow), Hell telegraph speeds, area level = Torment I + 5. It drops two of the six
 signature uniques (one chosen by the map order of the phase you finished fastest) and a **Pinnacle
 trophy** line on the character sheet. One key per Hell Silithus clear; keys stack.
+
+**As built (first version).** Every boss kill on Silithus in Hell or a Torment cycle leaves a
+Pinnacle Key (`Run::pinnacle_keys`, saved with the wins as `pinnacle	keys	wins`); the result banner
+says so. The Map Device has a **Pinnacle: the Twisted Champion** row (dim until a key is held)
+that spends a key and opens Gurubashi Arena at **tier 24** (Torment I's top tier; area level ~82)
+with **no packs and no objective**: the road leads straight to the boss. The boss runs one twist per
+sixth of its life, in campaign order, with Hell's shorter telegraphs and doubled waves, and a
+banner at each shift ("The Pinnacle shifts: Venom!"). Its Pack Leader phase calls once at 92% and
+its Burrow phase burrows at 15/10/5%, so both land inside their own sixth. The kill drops two
+signature uniques picked from any map's set (plus the arena's own 25% signature roll) and counts a
+win (shown on the device row). Leaving the arena by recall, death or another map forfeits it,
+including the way back. Not yet: the "fastest phase picks a unique" rule and a sheet trophy line.
 
 ### 11.3 Loot Feel: beams, sounds, the right amount of fanfare  **[designed]**
 

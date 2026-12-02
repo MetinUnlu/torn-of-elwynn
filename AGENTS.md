@@ -359,6 +359,8 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     opened map, shown under the road header, paid in orbs and gold. Both unit-tested only.
 64. **Collection** (`collection.rs`, VISION 11.4, key `U`): a shared log of uniques found, per-map
     signature sets worth +1% magic find each, in `survivors-collection.txt`.
+65. **Pinnacle** (VISION 11.2): Pinnacle Keys from Hell+ Silithus bosses open a pack-free Gurubashi
+    Arena at tier 24 whose boss runs all six twists by life phase; two signature uniques drop.
 
 ## Known issues / not verified
 

@@ -163,6 +163,8 @@ fn encode(run: &Run, stash: &super::town::Stash) -> String {
         format!("mastery\t{}\t{}\t{}", run.masteries[0], run.masteries[1], run.masteries[2]),
         // Local mod: the loot filter mode.
         format!("filter\t{}", run.loot_filter),
+        // Local mod (VISION 11.2): Pinnacle Keys held and Pinnacles won.
+        format!("pinnacle\t{}\t{}", run.pinnacle_keys, run.pinnacle_wins),
         format!(
             "potmods\t{}",
             run.potion_mods.iter().map(|m| m.to_string()).collect::<Vec<_>>().join("\t")
@@ -242,6 +244,11 @@ fn decode_into(text: &str, run: &mut Run, stash: &mut super::town::Stash) -> boo
                 }
             }
             "filter" => run.loot_filter = (num(rest).unwrap_or(0) as u8).min(2),
+            "pinnacle" => {
+                let mut f = rest.split('\t').map(|v| v.parse::<u32>().unwrap_or(0));
+                run.pinnacle_keys = f.next().unwrap_or(0);
+                run.pinnacle_wins = f.next().unwrap_or(0);
+            }
             "potmods" => {
                 for (i, w) in rest.split('\t').take(5).enumerate() {
                     run.potion_mods[i] = w.parse::<u8>().unwrap_or(0).min(4);
@@ -417,6 +424,8 @@ mod tests {
         stash.slots[2] = Some(roll_gear_for_level(&mut rng, 3, Slot::Feet, 0, Rarity::Rare));
 
         run.loot_filter = 2;
+        run.pinnacle_keys = 2;
+        run.pinnacle_wins = 1;
         run.potion_mods = [4, 0, 2, 0, 3];
         run.return_stage = 11;
         run.return_point = Some(Vec3::new(1.5, 2.0, -3.25));
@@ -428,6 +437,7 @@ mod tests {
         assert_eq!(back.tree, run.tree);
         assert_eq!(back.orbs, [2, 0, 5]);
         assert_eq!(back.loot_filter, 2);
+        assert_eq!((back.pinnacle_keys, back.pinnacle_wins), (2, 1));
         assert_eq!(back.potion_mods, [4, 0, 2, 0, 3]);
         assert_eq!((back.return_stage, back.return_point), (11, Some(Vec3::new(1.5, 2.0, -3.25))));
         assert_eq!(back.skill_xp.get(data::ABILITIES[0].key), Some(&77.5));

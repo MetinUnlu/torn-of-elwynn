@@ -1034,7 +1034,7 @@ gets quieter without getting better.
 - **Pickup memory.** The last 8 notable pickups (Rare+) list on the character sheet with where they
   dropped ("Westfall T2, champion"), so a good find has a story.
 
-### 11.4 The Collection: uniques log and boss trophies  **[designed]**
+### 11.4 The Collection: uniques log and boss trophies  **[shipped, first version]** (`collection.rs`)
 
 **Why.** 18 uniques plus six signature sets are a collection; nothing tells the player which ones
 they have seen. A log turns "another drop" into "the one I was missing".
@@ -1043,6 +1043,14 @@ they have seen. A log turns "another drop" into "the one I was missing".
 found (then lit, with the date, map and tier). Bosses list the tiers they fell at. Completing a
 map's signature set (both its uniques found) grants +1% magic find, account-wide (all class saves:
 stored in a shared `survivors-collection.txt`). Completion counter in the header ("Uniques 7/18").
+
+**As built (first version).** Not a sheet tab but a see-through card on `U` (like the controls
+card on `H`, it does not pause): a header "Collection: 7/36 uniques, 1/6 sets (+1% magic find)",
+then each map boss's three signature uniques (found ones in gold with "Westfall T2", missing ones
+as "???"), then the other uniques found anywhere. A first find adds "new in your Collection (U)"
+to the pickup banner. The log is `survivors-collection.txt` beside the class saves, shared by every
+class, written on each new find and never before it has been read. Finished sets feed
+`Run::collection_mf` into `Run::stats`. Not yet: dates and boss tiers in the log.
 
 ### 11.5 Order of work
 

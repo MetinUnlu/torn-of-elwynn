@@ -1694,6 +1694,11 @@ pub(super) const BOSS_UNIQUES: [[&str; 3]; 6] = [
 pub(super) const SIGNATURE_CHANCE: f32 = 0.25;
 
 /// A unique by name, if it exists.
+/// Local mod (VISION 11.4): every unique's name, for the Collection.
+pub(super) fn unique_names() -> Vec<&'static str> {
+    UNIQUES.iter().map(|u| u.name).collect()
+}
+
 pub(super) fn roll_named_unique(rng: &mut Rng, name: &str, item_level: u32) -> Option<Item> {
     let u = UNIQUES.iter().find(|u| u.name == name)?;
     Some(make_unique(rng, u, item_level))
@@ -1852,6 +1857,7 @@ pub(super) fn collect_items(
     spells: Option<Res<crate::ui_action::Spells>>,
     hero: Query<&Transform, (With<Hero>, Without<GroundItem>)>,
     mut items: Query<(Entity, &mut Transform, &mut GroundItem)>,
+    (mut coll, selection): (ResMut<super::collection::Collection>, Res<super::Selection>),
 ) {
     let Ok(h) = hero.single() else { return };
     if run.dead_t.is_some() {
@@ -1883,6 +1889,15 @@ pub(super) fn collect_items(
                 commands.entity(e).despawn();
                 continue;
             }
+            // Local mod (VISION 11.4): a unique's first find goes into the Collection.
+            let new_find = item.rarity == Rarity::Legendary && {
+                let place = format!("{} T{}", selection.stage_def().name, run.tier);
+                let fresh = coll.record(&item.name, &place);
+                if fresh {
+                    super::collection::save(&coll);
+                }
+                fresh
+            };
             let msg = match run.take(item) {
                 Taken::Equipped => format!("Equipped {name}"),
                 Taken::Ranked(r) => format!("{name} reaches rank {r}!"),
@@ -1890,6 +1905,7 @@ pub(super) fn collect_items(
                 Taken::Bagged => format!("{name} - in your bag (I)"),
                 Taken::Full => format!("No room for {name}"),
             };
+            let msg = if new_find { format!("{msg}  -  new in your Collection (U)") } else { msg };
             run.banner = Some((msg, 2.5));
             commands.entity(e).despawn();
             continue;

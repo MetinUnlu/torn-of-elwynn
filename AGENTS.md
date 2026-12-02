@@ -357,6 +357,8 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 62. **Champion affixes Volatile/Vampiric** (`enemies::VOLATILE`, `VAMPIRIC`): death bursts and
     life-on-hit packs. 63. **Map objectives** (`objectives.rs`, VISION 11.1): one optional goal per
     opened map, shown under the road header, paid in orbs and gold. Both unit-tested only.
+64. **Collection** (`collection.rs`, VISION 11.4, key `U`): a shared log of uniques found, per-map
+    signature sets worth +1% magic find each, in `survivors-collection.txt`.
 
 ## Known issues / not verified
 

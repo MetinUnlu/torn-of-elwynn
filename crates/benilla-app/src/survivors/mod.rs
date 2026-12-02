@@ -10,6 +10,7 @@ mod auto;
 mod balance;
 mod boss_bar;
 mod boss_twists;
+mod collection;
 mod objectives;
 mod cards;
 mod combat;
@@ -193,6 +194,9 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(Update, boss_bar::boss_bar.after(WorldStage::Input))
             .init_resource::<help::HelpState>()
             .add_systems(Update, help::help_card.after(WorldStage::Input))
+            .init_resource::<collection::Collection>()
+            .init_resource::<collection::CollectionState>()
+            .add_systems(Update, collection::collection_card.after(WorldStage::Input))
             .init_resource::<road_events::RoadEvents>()
             .init_resource::<road_events::PoolRequests>()
             .init_resource::<boss_twists::ActiveTwists>()
@@ -609,6 +613,8 @@ pub(super) struct Run {
     pub obj_shrines: (u32, u32),
     /// The settled objective's banner, waiting for the boss's own banner to clear.
     pub obj_msg: Option<String>,
+    /// Local mod (VISION 11.4): magic find from finished Collection sets (account-wide).
+    pub collection_mf: f32,
 }
 
 impl Default for Run {
@@ -686,6 +692,7 @@ impl Default for Run {
             obj_par: 0.0,
             obj_shrines: (0, 0),
             obj_msg: None,
+            collection_mf: 0.0,
             road_boss_slain: false,
         }
     }
@@ -784,6 +791,8 @@ impl Run {
         s.nature_amp += elem;
         // Local mod (VISION 8.13): +1% magic find per atlas star.
         s.magic_find += 0.01 * waypoint::total_stars(self) as f32;
+        // Local mod (VISION 11.4): finished Collection sets.
+        s.magic_find += self.collection_mf;
         // Local mod (VISION 8.14-8.15): shrine buffs and a big Rampage.
         road_events::apply(&mut s, self);
         // Local mod (VISION 8.11): active potions last, so their multipliers see everything.

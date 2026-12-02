@@ -27,6 +27,7 @@ pub(super) const CONTROLS: &[(&str, &str)] = &[
     ("I", "character, gear, skills and gems"),
     ("P", "passive tree"),
     ("M", "zone map (right-click to note a route)"),
+    ("U", "collection: uniques found, sets, bonus"),
     ("Esc", "pause"),
     ("F1", "dev panel"),
     ("H", "this card"),

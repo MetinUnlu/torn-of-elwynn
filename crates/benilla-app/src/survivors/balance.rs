@@ -20,6 +20,17 @@ pub(super) fn xp_penalty(hero: u32, area: u32) -> f32 {
     }
 }
 
+/// The HUD's note on a map: "Area lv 9", plus the XP cut when the hero has out-levelled it.
+pub(super) fn level_note(hero: u32, tier: u32) -> String {
+    let area = area_level(tier);
+    let p = xp_penalty(hero, area);
+    if p < 1.0 {
+        format!("Area lv {area} (XP -{:.0}%)", (1.0 - p) * 100.0)
+    } else {
+        format!("Area lv {area}")
+    }
+}
+
 /// Gold grows 10% per tier so prices and income keep their proportion.
 pub(super) fn gold_tier(tier: u32) -> f32 {
     1.10f32.powi(tier.saturating_sub(1) as i32)
@@ -88,6 +99,13 @@ mod tests {
     }
 
     #[test]
+    fn the_level_note_warns_when_out_levelled() {
+        assert_eq!(level_note(1, 1), "Area lv 2");
+        assert_eq!(level_note(7, 1), "Area lv 2 (XP -50%)");
+        assert_eq!(level_note(30, 1), "Area lv 2 (XP -95%)");
+    }
+
+    #[test]
     fn farming_an_easy_map_stops_paying() {
         // A level-15 hero back in Elwynn barely moves.
         let (_, level, _, _) = clear(1, 15);
@@ -122,5 +140,12 @@ mod tests {
         let price = crate::survivors::town::item_price(&rare) as f32;
         let gold = clear(1, 1).3;
         assert!(price > gold * 0.15 && price < gold * 1.5, "rare {price} vs map gold {gold:.0}");
+        // One map's gold buys a real craft: a reforge, an augment or a bench affix.
+        let reforge = items::Craft::Reforge.cost(&rare).expect("a rare can be reforged") as f32;
+        assert!(reforge < gold * 0.6, "reforge {reforge} vs map gold {gold:.0}");
+        if let Ok(c) = items::Craft::Augment.cost(&rare) {
+            assert!((c as f32) < gold, "augment {c} vs map gold {gold:.0}");
+        }
+        assert!((items::bench_cost(&rare, crate::survivors::data::Stat::Speed).unwrap_or(0) as f32) < gold * 0.5);
     }
 }

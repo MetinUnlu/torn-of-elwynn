@@ -1253,25 +1253,27 @@ impl Craft {
             return Err("A unique's power is fixed: the forge cannot change it.");
         }
         let lv = it.item_level.max(1);
+        // Local mod (VISION ch. 10): prices cut to the new economy (a Normal map pays ~300-1,500
+        // gold): one map's gold buys one real craft. They were sized for ~4,000 gold a map.
         match self {
-            Craft::Reforge => Ok(15 * lv * rarity_rank(it.rarity)),
+            Craft::Reforge => Ok(6 * lv * rarity_rank(it.rarity)),
             Craft::Upgrade => match it.rarity {
                 Rarity::Epic => Err("Already Epic: the forge cannot go higher."),
-                r => Ok(60 * lv * rarity_rank(r) * 2),
+                r => Ok(20 * lv * rarity_rank(r)),
             },
             Craft::Augment => {
                 let cap = side_cap(it.rarity);
                 if side_count(it, Side::Prefix) >= cap && side_count(it, Side::Suffix) >= cap {
                     Err("No room: this item already has every prefix and suffix its rarity allows.")
                 } else {
-                    Ok(200 + 60 * lv)
+                    Ok(100 + 30 * lv)
                 }
             }
             Craft::Annul => {
                 if it.tiers.iter().all(|t| *t == 0) {
                     Err("Nothing to annul: this item has no ranked affixes.")
                 } else {
-                    Ok(80 + 30 * lv)
+                    Ok(40 + 15 * lv)
                 }
             }
             Craft::Imbue => {
@@ -1281,11 +1283,76 @@ impl Craft {
                 } else if specials >= 2 {
                     Err("This item already holds two specials.")
                 } else {
-                    Ok(120 + 40 * lv)
+                    Ok(60 + 20 * lv)
                 }
             }
         }
     }
+}
+
+// ---- Local mod (VISION 9.4): the crafting bench ----
+
+/// The bench's recipes, one taught by the first clear of each atlas map (`waypoint::ATLAS_PATH`
+/// order): the stat it adds. Each is a fixed, middle-of-T3 value for the item's level.
+pub(super) const RECIPES: [Stat; 6] =
+    [Stat::Damage, Stat::MaxHp, Stat::Crit, Stat::Haste, Stat::SpellAmp, Stat::Speed];
+
+/// The affix tier that marks a bench craft (shown as "crafted"; at most one per item).
+pub(super) const CRAFTED_TIER: u8 = 9;
+
+/// The exact value a bench craft of `stat` adds at item level `ilvl`.
+pub(super) fn bench_value(stat: Stat, ilvl: u32) -> f32 {
+    let (lo, hi) = roll_range(stat);
+    let lv = if scales_with_level(stat) {
+        1.0 + 0.14 * (ilvl.max(1).saturating_sub(1) as f32)
+    } else {
+        1.0
+    };
+    (lo + hi) * 0.5 * TIER_MULT[2] * lv
+}
+
+/// What a bench craft of `stat` costs on `it`, or why it cannot be done.
+pub(super) fn bench_cost(it: &Item, stat: Stat) -> Result<u32, &'static str> {
+    if !matches!(it.kind, ItemKind::Gear(_)) {
+        return Err("Only gear can take a bench craft.");
+    }
+    if it.rarity == Rarity::Legendary {
+        return Err("A unique's power is fixed.");
+    }
+    if it.tiers.contains(&CRAFTED_TIER) {
+        return Err("Already holds a crafted affix: remove it first.");
+    }
+    if it.mods.iter().any(|(s, _)| *s == stat) {
+        return Err("The item already has that stat.");
+    }
+    let Some(side) = affix_side(stat) else {
+        return Err("Not a bench affix.");
+    };
+    if side_count(it, side) >= side_cap(it.rarity) {
+        return Err(match side {
+            Side::Prefix => "No free prefix.",
+            Side::Suffix => "No free suffix.",
+        });
+    }
+    Ok(40 + 10 * it.item_level.max(1))
+}
+
+/// Add the bench affix (the caller has checked and paid [`bench_cost`]).
+pub(super) fn bench_craft(it: &mut Item, stat: Stat) {
+    it.tiers.resize(it.mods.len(), 0);
+    it.mods.push((stat, bench_value(stat, it.item_level)));
+    it.tiers.push(CRAFTED_TIER);
+}
+
+/// Remove the item's crafted affix, if it has one; free, so a bench craft is never a trap.
+pub(super) fn bench_remove(it: &mut Item) -> bool {
+    it.tiers.resize(it.mods.len(), 0);
+    let Some(k) = it.tiers.iter().position(|t| *t == CRAFTED_TIER) else {
+        return false;
+    };
+    it.mods.remove(k);
+    it.tiers.remove(k);
+    true
 }
 
 /// Apply a craft to an item in place (the caller has checked and paid [`Craft::cost`]).

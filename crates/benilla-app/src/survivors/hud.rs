@@ -1486,9 +1486,11 @@ pub(super) fn refresh_hud(
             } else {
                 format!(" ({})", mods.join(", "))
             };
+            // Local mod (VISION ch. 10): the map's level, and the XP cut when out-levelled.
             format!(
-                "{} T{tier}{mods}  |  Packs: {cleared}/{total}  |  {boss_str}",
-                selection.stage_def().name
+                "{} T{tier}{mods}  |  {}  |  Packs: {cleared}/{total}  |  {boss_str}",
+                selection.stage_def().name,
+                super::balance::level_note(run.level, tier)
             )
         }
     };
@@ -2382,9 +2384,15 @@ fn item_tip(
                     let tc = match tier {
                         1 => Color::srgb(1.0, 0.55, 0.15),
                         2 => Color::srgb(0.75, 0.45, 1.0),
+                        super::items::CRAFTED_TIER => Color::srgb(0.55, 0.8, 1.0),
                         _ => Color::srgb(0.6, 0.6, 0.6),
                     };
-                    line = line.right(format!("T{tier} {side}"), tc);
+                    // Local mod (VISION 9.4): the bench's affix reads "crafted prefix".
+                    if tier == super::items::CRAFTED_TIER {
+                        line = line.right(format!("crafted {side}"), tc);
+                    } else {
+                        line = line.right(format!("T{tier} {side}"), tc);
+                    }
                 } else if k == 0 {
                     line = line.right("implicit".to_string(), Color::srgb(0.6, 0.6, 0.6));
                 }

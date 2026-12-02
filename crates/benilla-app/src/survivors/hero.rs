@@ -705,6 +705,9 @@ pub(super) fn death_recap(run: &Run) -> Option<String> {
         "slam" => "Step out of the circle while a boss winds up.",
         "charge" => "Sidestep while the boss lowers its head.",
         "fire" => "Keep moving when the fire starts falling.",
+        "bomb" => "Step out of the marked circles before the explosives burst.",
+        "burrow" => "When the boss burrows, move: it bursts up where you stood.",
+        "venom" => "A Healing Potion (Shift+1) cleanses Venom.",
         _ => "Kite, drink a potion (Shift+1), or recall with T.",
     };
     Some(format!("Killed by {who}'s {how} ({dmg:.0} damage). {tip}"))

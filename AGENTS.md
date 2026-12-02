@@ -335,6 +335,18 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     item sell value `base x (1 + 0.15 x ilvl)`. A model test walks a road and checks the per-map
     targets (Elwynn T1 clear: ~250 monsters, level 1 -> 6, ~9 gear, ~290 gold).
 
+56. **Boss twists** (`boss_twists.rs`, VISION 9.1): each map's road boss has a signature mechanic on
+    top of slam/fire/charge: Pack Leader adds (Elwynn), bombs (Westfall), Night Terror mend
+    (Duskwood), Venom cleansed by a Healing Potion (Stranglethorn), Eruption's wide long pools (Fire
+    Plume), Burrow (Silithus). Nightmare doubles waves, Hell shortens telegraphs, Torment adds the
+    next map's twist. `ActiveTwists` is read by `spawn_enemies` and `burning_ground`. Unit-tested;
+    not yet seen in a window.
+57. **Area level on the HUD** (`balance::level_note`): the road header shows "Area lv N" and the XP
+    cut when the hero out-levels the map; Map Device rows show each map's area level.
+58. **Crafting bench** (`items::RECIPES`/`bench_*`, `forge.rs` third column, VISION 9.4): six exact
+    affixes taught by each map's first clear, gold only, one per item (tier 9 = crafted), removable
+    for free.
+
 ## Known issues / not verified
 
 - Clicking in the character screen and Dev/Admin panel by hand was **not** tested by a human yet.

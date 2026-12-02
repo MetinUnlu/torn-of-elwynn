@@ -169,6 +169,9 @@ pub(super) fn drink(run: &mut Run, k: usize) -> bool {
     run.potion_charges[k] -= cost;
     run.potion_t[k] = secs;
     if p.kind == PotionKind::Healing {
+        // Local mod (VISION 9.1): a Healing Potion cleanses the Stranglethorn boss's Venom.
+        run.venom = 0;
+        run.venom_t = 0.0;
         let max = run.stats().max_hp;
         if m == 4 {
             // Seething: a gulp that lands at once, for less.

@@ -63,6 +63,15 @@ pub(super) struct Enemy {
     pub charge_dir: Vec3,
     pub pool_t: f32,
     pub enraged: bool,
+    /// Local mod (VISION 9.1, `boss_twists`): the twist timers (bombs, mends), a running mend and
+    /// the life it last saw, a running burrow with its exit spot, and the burrows done.
+    pub twist_t: f32,
+    pub mend_t: f32,
+    pub mend: f32,
+    pub mend_hp: f32,
+    pub burrow: f32,
+    pub burrow_to: Vec3,
+    pub burrows: u8,
 }
 
 /// How near the hero gets before a camp wakes; a wounded camp hears from further.
@@ -167,6 +176,8 @@ pub(super) struct Spawner {
     pub boss_spawned: bool,
     /// Local mod: the area boss has called its reinforcements.
     pub boss_summoned: bool,
+    /// Local mod (VISION 9.1): the Pack Leader's calls made so far.
+    pub boss_calls: u8,
 }
 
 impl Spawner {
@@ -467,6 +478,13 @@ pub(super) fn spawn_enemy_ex(
             charge_dir: Vec3::ZERO,
             pool_t: 9.0,
             enraged: false,
+            twist_t: 5.0,
+            mend_t: 10.0,
+            mend: 0.0,
+            mend_hp: 0.0,
+            burrow: 0.0,
+            burrow_to: pos,
+            burrows: 0,
         },
         Marks::debuffs(),
     ));
@@ -606,6 +624,7 @@ pub(super) fn spawn_enemies(
     enemies: Query<(&Enemy, &Transform)>,
     world: WorldPoint,
     collision: WorldCollision,
+    twists: Res<super::boss_twists::ActiveTwists>,
 ) {
     let Ok(h) = hero.single() else { return };
     if run.dead_t.is_some() || matches!(run.area, super::AreaMode::Town) {
@@ -732,6 +751,7 @@ pub(super) fn spawn_enemies(
         spawner.boss_pos = boss_p;
         spawner.boss_spawned = false;
         spawner.boss_summoned = false;
+        spawner.boss_calls = 0;
         run.road_seeded = true;
         run.road_boss_slain = false;
     }
@@ -823,6 +843,31 @@ pub(super) fn spawn_enemies(
                 spawn_enemy_ex(&mut commands, &mut run, def, p, hpos, false, camp, champion, false, 1.0);
             }
             run.banner = Some((format!("{name} calls for help!"), 2.5));
+        }
+    }
+
+    // Local mod (VISION 9.1): the Pack Leader calls champion adds at 75% and 40% life.
+    if twists.has(super::boss_twists::PACK_LEADER)
+        && (spawner.boss_calls as usize) < super::boss_twists::CALLS.len()
+    {
+        let mark = super::boss_twists::CALLS[spawner.boss_calls as usize];
+        let hurt = enemies
+            .iter()
+            .find(|(e, _)| e.area_boss && !e.dead && e.hp < e.max_hp * mark)
+            .map(|(e, tf)| (e.def.name, e.camp, tf.translation));
+        if let Some((name, camp, at)) = hurt {
+            spawner.boss_calls += 1;
+            let pool = data::wave_pool(map_clock(&run), roster.enemies.len());
+            let n = 2 * super::boss_twists::waves(twists.cycle);
+            for k in 0..n {
+                let a = k as f32 * std::f32::consts::TAU / n as f32 + 1.1;
+                let p = at + Vec3::new(a.cos(), 0.0, a.sin()) * 5.0;
+                let p = clear_ground_spot(&collision, &world, p, 0.8).unwrap_or(p);
+                let def = &roster.enemies[pool[rng.index(pool.len())]];
+                let champion = 1 + rng.index(CHAMPION_AFFIXES.len()) as u8;
+                spawn_enemy_ex(&mut commands, &mut run, def, p, hpos, false, camp, champion, false, 1.0);
+            }
+            run.banner = Some((format!("{name} howls for the pack!"), 2.5));
         }
     }
 
@@ -1078,6 +1123,9 @@ pub(super) fn move_enemies(
             e.attack_cd = if e.boss { 1.0 } else { 1.3 };
             let raw = e.damage * e.weaken;
             let taken = hero::hurt_hero_by(&mut run, raw, e.def.name, "attack");
+            if e.area_boss && taken > 0.0 {
+                run.boss_struck = run.boss_struck.saturating_add(1);
+            }
             fx.swing(ent, hero_e, taken);
             if taken > 0.0 {
                 fx.number(hero_e, taken, false, COLOR_HURT);
@@ -1141,7 +1189,7 @@ pub(super) fn move_enemies(
                 // One pool on the hero, two a few yards to either side: moving is the answer.
                 let side = Vec3::new(-to_hero.z, 0.0, to_hero.x).normalize_or(Vec3::X);
                 for off in [Vec3::ZERO, side * 5.0, -side * 5.0] {
-                    pools.0.push((hpos + off, e.damage));
+                    pools.0.push(super::road_events::PoolReq::fire(hpos + off, e.damage));
                 }
                 if run.banner.is_none() {
                     run.banner = Some((format!("{} calls down fire: keep moving!", e.def.name), 1.8));

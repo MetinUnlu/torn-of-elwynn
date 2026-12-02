@@ -9,6 +9,7 @@ mod admin;
 mod auto;
 mod balance;
 mod boss_bar;
+mod boss_twists;
 mod cards;
 mod combat;
 mod data;
@@ -193,10 +194,12 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(Update, help::help_card.after(WorldStage::Input))
             .init_resource::<road_events::RoadEvents>()
             .init_resource::<road_events::PoolRequests>()
+            .init_resource::<boss_twists::ActiveTwists>()
             .add_systems(
                 Update,
                 (
                     road_events::road_events,
+                    boss_twists::boss_twists,
                     road_events::burning_ground,
                     road_events::tick_streak_and_shrines,
                     road_events::events_hud,
@@ -589,6 +592,11 @@ pub(super) struct Run {
     pub map_kills: u32,
     /// Local mod (VISION 8.24): the last blow the hero took: who, how, and how hard.
     pub last_hit: Option<(&'static str, &'static str, f32)>,
+    /// Local mod (VISION 9.1): the road boss's blows that landed this frame (for Venom), and the
+    /// hero's Venom stacks with the seconds before they wear off.
+    pub boss_struck: u8,
+    pub venom: u8,
+    pub venom_t: f32,
 }
 
 impl Default for Run {
@@ -656,6 +664,9 @@ impl Default for Run {
             map_started: 0.0,
             map_kills: 0,
             last_hit: None,
+            boss_struck: 0,
+            venom: 0,
+            venom_t: 0.0,
             road_boss_slain: false,
         }
     }

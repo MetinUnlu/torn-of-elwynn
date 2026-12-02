@@ -359,9 +359,35 @@ const BOX_DISPLAY: u32 = 259;
 
 // ---- Burning ground: the road boss's pools (§8.17) ----
 
-/// Spots the boss has marked this frame, with its hit damage (pushed by `enemies::move_enemies`).
+/// Spots the boss has marked this frame (pushed by `enemies::move_enemies` and `boss_twists`).
 #[derive(Resource, Default)]
-pub(super) struct PoolRequests(pub Vec<(Vec3, f32)>);
+pub(super) struct PoolRequests(pub Vec<PoolReq>);
+
+/// Local mod (VISION 9.1): one marked spot: a burning pool (warns, then burns, hurting each
+/// half second) or a burst (warns, then hits once: bombs, the burrow).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PoolReq {
+    pub pos: Vec3,
+    /// A burning pool's hit per second, or a burst's one hit.
+    pub damage: f32,
+    pub radius: f32,
+    pub warn: f32,
+    /// Seconds of burning; 0 makes it a burst.
+    pub burn: f32,
+    pub how: &'static str,
+}
+
+impl PoolReq {
+    /// The boss's Rain of Fire pool.
+    pub(super) fn fire(pos: Vec3, damage: f32) -> Self {
+        Self { pos, damage, radius: POOL_RADIUS, warn: 1.5, burn: 5.0, how: "fire" }
+    }
+
+    /// A single burst after `warn` seconds.
+    pub(super) fn burst(pos: Vec3, damage: f32, radius: f32, warn: f32, how: &'static str) -> Self {
+        Self { pos, damage, radius, warn, burn: 0.0, how }
+    }
+}
 
 #[derive(Component)]
 pub(super) struct BurningGround {
@@ -370,6 +396,8 @@ pub(super) struct BurningGround {
     left: f32,
     tick: f32,
     damage: f32,
+    radius: f32,
+    how: &'static str,
     visual: Entity,
 }
 
@@ -381,16 +409,30 @@ pub(super) fn burning_ground(
     mut commands: Commands,
     time: Res<Time>,
     mut requests: ResMut<PoolRequests>,
+    twists: Res<super::boss_twists::ActiveTwists>,
     mut run: ResMut<Run>,
     hero: Query<&Transform, With<Hero>>,
     mut pools: Query<(Entity, &Transform, &mut BurningGround)>,
 ) {
-    for (pos, damage) in requests.0.drain(..) {
-        let visual = units::spawn_area_object(&mut commands, run.guid(), POOL_SPELL, POOL_RADIUS, pos);
+    for mut req in requests.0.drain(..) {
+        // Local mod (VISION 9.1): the Eruption's pools are wider and burn twice as long.
+        if req.how == "fire" && twists.has(super::boss_twists::ERUPTION) {
+            req.radius *= 1.5;
+            req.burn = 10.0;
+        }
+        let visual = units::spawn_area_object(&mut commands, run.guid(), POOL_SPELL, req.radius, req.pos);
         commands.entity(visual).insert(RunEntity);
         commands.spawn((
-            Transform::from_translation(pos),
-            BurningGround { grow: 1.5, left: 5.0, tick: 0.0, damage, visual },
+            Transform::from_translation(req.pos),
+            BurningGround {
+                grow: req.warn,
+                left: req.burn,
+                tick: 0.0,
+                damage: req.damage,
+                radius: req.radius,
+                how: req.how,
+                visual,
+            },
             RunEntity,
         ));
     }
@@ -404,13 +446,22 @@ pub(super) fn burning_ground(
             pool.grow -= dt;
             continue;
         }
+        if pool.left <= 0.0 {
+            // A burst: one hit on whoever is still inside, then gone.
+            if hpos.is_some_and(|h| flat(h - tf.translation).length() <= pool.radius) {
+                super::hero::hurt_hero_by(&mut run, pool.damage, "the boss", pool.how);
+            }
+            commands.entity(pool.visual).despawn();
+            commands.entity(e).despawn();
+            continue;
+        }
         pool.left -= dt;
         pool.tick -= dt;
         if pool.tick <= 0.0 {
             pool.tick = 0.5;
-            if hpos.is_some_and(|h| flat(h - tf.translation).length() <= POOL_RADIUS) {
+            if hpos.is_some_and(|h| flat(h - tf.translation).length() <= pool.radius) {
                 // One boss hit per second while standing in it.
-                super::hero::hurt_hero_by(&mut run, pool.damage * 0.5, "the boss", "fire");
+                super::hero::hurt_hero_by(&mut run, pool.damage * 0.5, "the boss", pool.how);
             }
         }
         if pool.left <= 0.0 {
@@ -435,6 +486,9 @@ pub(super) fn events_hud(
     let mut parts = Vec::new();
     if run.streak >= 5 && run.streak_t > 0.0 {
         parts.push(format!("Rampage x{}", run.streak));
+    }
+    if run.venom > 0 {
+        parts.push(format!("Venom x{} {:.0}s", run.venom, run.venom_t.max(0.0)));
     }
     for (k, t) in run.shrine_t.iter().enumerate() {
         if *t > 0.0 {

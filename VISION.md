@@ -815,7 +815,7 @@ lets a player chase a Seething Healing Potion without waiting on boss drops.
 
 ## 9. Next Designs (written during the owner's playtest, not built yet)
 
-### 9.1 A Signature Mechanic per Map Boss  **[designed]**
+### 9.1 A Signature Mechanic per Map Boss  **[shipped]** (`boss_twists.rs`)
 
 **Why.** Every road boss shares slam, fire and charge. Each map should end with a fight you
 remember by name, the way Diablo's act bosses are each a different test.
@@ -831,6 +831,14 @@ remember by name, the way Diablo's act bosses are each a different test.
 
 Mechanics scale with the cycle: Nightmare adds a second wave of each, Hell shortens telegraphs
 by 20%, Torment adds the next map's twist as well (two twists at once).
+
+**As built.** Bombs and the burrow exit reuse the fire pool's Rain of Fire marker as a burst
+(`road_events::PoolReq::burst`: warns, then hits once). Venom is 2% of max life per stack per
+second, 3 stacks (4 from Nightmare), wears off 8 s after the last blow; the belt's Healing Potion
+cleanses it. Night Terror mends 5% over 3 s (7.5% from Nightmare); any damage breaks it. The
+Duskwood "light dims" part is not built (no lighting hook yet). Nightmare: Pack Leader calls four
+adds per call, six bombs per volley, three burrows (75/50/25%). The Map Device lists each map's
+twist(s) for the chosen cycle, and the death recap names bombs, burrows and Venom with a tip.
 
 ### 9.2 Gem Quality  **[designed]**
 
@@ -850,7 +858,7 @@ and a guest sends inputs and draws the host's world. First step would be local s
 a "second hero on the same keyboard/controller" mode, which needs no networking. To be scoped
 with the owner before any work.
 
-### 9.4 Crafting Bench Recipes  **[designed]**
+### 9.4 Crafting Bench Recipes  **[shipped]** (`items::RECIPES`, `forge.rs`)
 
 **Why.** Reforge/Augment/Annul are random. PoE's bench gives *deterministic* crafts for a price:
 the safety net that lets a player finish an item.
@@ -859,6 +867,15 @@ the safety net that lets a player finish an item.
 "+20-25 flat damage (prefix)", "+8% crit (suffix)", "+12% life (prefix)". A bench craft adds that
 exact affix if the side has room, costs gold and one orb, and only one bench affix per item (marked
 "crafted" in the tooltip; removable for free).
+
+**As built.** Six recipes in atlas order: Elwynn +flat damage (prefix), Westfall +life (prefix),
+Duskwood +crit (suffix), Stranglethorn +haste (suffix), Fire Plume +spell amplifier (prefix),
+Silithus +movement speed (suffix). A recipe is known once that map's boss fell at any tier (no new
+save field: `Run::zone_best`). The value is a middle-of-range T3 roll at the item's level, so it
+finishes an item rather than making it. Cost is gold only, `40 + 10 x item level` (a T1 Elwynn
+clear pays for about three), a gold sink sized for the chapter-10 economy. The crafted affix is
+tier 9 in `Item::tiers` (saved as is), counts against the side cap, reads "crafted prefix" in the
+tooltip, and the bench's "Remove crafted affix" button strips it for free.
 
 ## 10. Economy & Progression (owner's playtest, 2026-12-02)  **[shipped]** (`balance.rs` + knobs)
 

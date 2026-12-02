@@ -333,7 +333,8 @@ pub(super) fn build_waypoints(
                     .collect();
                 let mods = if mods.is_empty() { "no modifiers".to_string() } else { mods.join(", ") };
                 let sub = format!(
-                    "Tier {tier} ({mods})  -  item level +{}  -  stars {}/3  -  {status}",
+                    "Tier {tier} ({mods})  -  area level {}  -  item level +{}  -  stars {}/3  -  {status}",
+                    super::balance::area_level(tier),
                     2 * (tier - 1),
                     stars(&run, i)
                 );
@@ -343,7 +344,19 @@ pub(super) fn build_waypoints(
                     .get(k)
                     .map(|l| l.iter().map(|n| n.split(',').next().unwrap_or(n)).collect())
                     .unwrap_or_default();
-                let sub = format!("{sub}\nBoss treasure: {}", sig.join(", "));
+                // Local mod (VISION 9.1): the boss's signature twist(s) on this cycle.
+                let twist: Vec<String> = super::boss_twists::twists(k, cycle)
+                    .into_iter()
+                    .map(|t| {
+                        let (n, d) = super::boss_twists::TWISTS[t];
+                        format!("{n} ({d})")
+                    })
+                    .collect();
+                let sub = format!(
+                    "{sub}\nBoss: {}\nBoss treasure: {}",
+                    twist.join(" + "),
+                    sig.join(", ")
+                );
                 if map_open(&run, k, cycle) {
                     row(panel, f, WaypointAction::Map(k), &title, &sub, if cleared { GREEN } else { GOLD }, false);
                 } else {

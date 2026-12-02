@@ -1,5 +1,7 @@
 //! Local mod: Smith Argus's forge (E beside him in town). Pick a piece of gear from the bag, then
 //! reforge its bonuses, raise its rarity, or imbue a build-defining special, all for gold.
+//! Local mod (VISION 9.4): the bench column adds one exact affix per item from the recipes the
+//! atlas has taught (each map's first clear teaches one), and removes it again for free.
 
 use bevy::prelude::*;
 
@@ -45,7 +47,15 @@ pub(super) struct ForgeState {
 pub(super) enum ForgeAction {
     Select(usize),
     Do(Craft),
+    /// Local mod (VISION 9.4): craft bench recipe `k`, or strip the crafted affix.
+    Bench(usize),
+    Unbench,
     Close,
+}
+
+/// Whether bench recipe `k` is known: the first clear of atlas map `k` teaches it.
+pub(super) fn recipe_known(run: &Run, k: usize) -> bool {
+    super::waypoint::zone_of(k).is_some_and(|i| super::waypoint::best_tier(run, i) >= 1)
 }
 
 pub(super) fn setup_forge(mut commands: Commands) {
@@ -99,6 +109,46 @@ pub(super) fn forge_clicks(
             run.version += 1;
         }
         ForgeAction::Close => next.set(Phase::Playing),
+        ForgeAction::Bench(_) | ForgeAction::Unbench => {
+            let Some(i) = state.selected else {
+                run.banner = Some(("Pick a piece of gear from your bag first.".into(), 3.0));
+                run.version += 1;
+                return;
+            };
+            let known = matches!(action, ForgeAction::Bench(k) if recipe_known(&run, k));
+            let gold = run.gold;
+            let r = &mut *run;
+            let msg = match (action, r.inv.bag.get_mut(i).and_then(Option::as_mut)) {
+                (_, None) => "That slot is empty.".to_string(),
+                (ForgeAction::Unbench, Some(it)) => {
+                    if items::bench_remove(it) {
+                        format!("Crafted affix removed: {}", it.name)
+                    } else {
+                        "This item has no crafted affix.".to_string()
+                    }
+                }
+                (ForgeAction::Bench(k), Some(it)) => {
+                    let stat = items::RECIPES[k];
+                    match items::bench_cost(it, stat) {
+                        _ if !known => format!(
+                            "Not learned yet: clear {} first.",
+                            super::waypoint::ATLAS_PATH[k]
+                        ),
+                        Err(why) => why.to_string(),
+                        Ok(cost) if cost > gold => format!("That bench craft costs {cost} gold."),
+                        Ok(cost) => {
+                            items::bench_craft(it, stat);
+                            let name = it.name.clone();
+                            r.gold -= cost;
+                            format!("Crafted {} onto {name}", items::mod_text(stat, items::bench_value(stat, it.item_level)))
+                        }
+                    }
+                }
+                _ => return,
+            };
+            run.banner = Some((msg, 3.0));
+            run.version += 1;
+        }
         ForgeAction::Do(what) => {
             let Some(i) = state.selected else {
                 run.banner = Some(("Pick a piece of gear from your bag first.".into(), 3.0));
@@ -180,7 +230,7 @@ pub(super) fn build_forge(
     commands.entity(body).with_children(|b| {
         b.spawn((
             Node {
-                width: Val::Px(760.0),
+                width: Val::Px(1010.0),
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(10.0),
                 padding: UiRect::all(Val::Px(18.0)),
@@ -339,6 +389,91 @@ pub(super) fn build_forge(
                             });
                         }
                     });
+
+                    // Local mod (VISION 9.4): the bench: exact affixes learned from first clears.
+                    row.spawn(Node {
+                        width: Val::Px(230.0),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(4.0),
+                        ..default()
+                    })
+                    .with_children(|col| {
+                        col.spawn(hud::text_bundle(f, "Crafting Bench", 15.0, FORGE_ORANGE));
+                        col.spawn(hud::text_bundle(
+                            f,
+                            "One exact affix per item. Each map's first clear teaches a recipe.",
+                            10.5,
+                            hud::DIM_GREY,
+                        ));
+                        let it = selected.map(|(_, it)| it);
+                        for (k, &stat) in items::RECIPES.iter().enumerate() {
+                            let known = recipe_known(&run, k);
+                            let ilvl = it.map_or(1, |it| it.item_level);
+                            let side = match items::affix_side(stat) {
+                                Some(items::Side::Prefix) => "prefix",
+                                _ => "suffix",
+                            };
+                            let (title, cost_text, ok) = if !known {
+                                (
+                                    format!("? ({side})"),
+                                    format!("clear {}", super::waypoint::ATLAS_PATH[k]),
+                                    false,
+                                )
+                            } else {
+                                let title = format!("{} ({side})", items::mod_text(stat, items::bench_value(stat, ilvl)));
+                                match it.map(|it| items::bench_cost(it, stat)) {
+                                    None => (title, String::new(), false),
+                                    Some(Ok(c)) => (title, format!("{c}g"), run.gold >= c),
+                                    Some(Err(why)) => (title, why.to_string(), false),
+                                }
+                            };
+                            col.spawn((
+                                Button,
+                                ForgeAction::Bench(k),
+                                Node {
+                                    padding: UiRect::all(Val::Px(5.0)),
+                                    flex_direction: FlexDirection::Column,
+                                    border: UiRect::all(Val::Px(1.0)),
+                                    border_radius: BorderRadius::all(Val::Px(3.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(BTN_BG),
+                                BorderColor::all(if ok { FORGE_ORANGE } else { EMPTY_EDGE }),
+                            ))
+                            .with_children(|btn| {
+                                btn.spawn(hud::text_bundle(
+                                    f,
+                                    title,
+                                    12.0,
+                                    if ok { Color::WHITE } else { hud::DIM_GREY },
+                                ));
+                                if !cost_text.is_empty() {
+                                    btn.spawn(hud::text_bundle(
+                                        f,
+                                        cost_text,
+                                        10.5,
+                                        if ok { hud::GOLD_TONE } else { RED },
+                                    ));
+                                }
+                            });
+                        }
+                        if it.is_some_and(|it| it.tiers.contains(&items::CRAFTED_TIER)) {
+                            col.spawn((
+                                Button,
+                                ForgeAction::Unbench,
+                                Node {
+                                    margin: UiRect::top(Val::Px(4.0)),
+                                    padding: UiRect::all(Val::Px(5.0)),
+                                    border: UiRect::all(Val::Px(1.0)),
+                                    border_radius: BorderRadius::all(Val::Px(3.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(BTN_BG),
+                                BorderColor::all(EDGE),
+                            ))
+                            .with_child(hud::text_bundle(f, "Remove crafted affix (free)", 12.0, Color::WHITE));
+                        }
+                    });
                 });
 
             panel
@@ -420,6 +555,43 @@ mod tests {
         assert!(Craft::Upgrade.cost(&epic).is_err(), "epic is the forge's ceiling");
         craft(&mut rng, &mut epic, Craft::Reforge);
         assert_eq!(epic.rarity, Rarity::Epic);
+    }
+
+    #[test]
+    fn the_bench_adds_one_exact_affix_and_removes_it_free() {
+        let mut rng = Rng::default();
+        let mut it = roll_gear_for_level(&mut rng, 10, Slot::Head, 0, Rarity::Rare);
+        // Clear the item's ranked affixes so both sides have room.
+        while it.tiers.iter().any(|t| *t > 0) {
+            craft(&mut rng, &mut it, Craft::Annul);
+        }
+        let before = it.mods.len();
+        let stat = items::RECIPES
+            .into_iter()
+            .find(|s| !it.mods.iter().any(|m| m.0 == *s))
+            .expect("a recipe the item lacks");
+        let cost = items::bench_cost(&it, stat).expect("room on an annulled rare");
+        assert_eq!(cost, 40 + 10 * it.item_level);
+        items::bench_craft(&mut it, stat);
+        assert_eq!(it.mods.len(), before + 1);
+        assert_eq!(*it.tiers.last().unwrap(), items::CRAFTED_TIER);
+        let other = items::RECIPES.into_iter().find(|s| *s != stat && !it.mods.iter().any(|m| m.0 == *s));
+        assert!(other.is_none_or(|o| items::bench_cost(&it, o).is_err()), "one bench affix per item");
+        assert!(items::bench_remove(&mut it));
+        assert_eq!(it.mods.len(), before);
+        assert!(!items::bench_remove(&mut it));
+        // A bench craft is a solid T3, not a jackpot.
+        let v = items::bench_value(Stat::Damage, 10);
+        assert!(v > 10.0 && v < 60.0, "bench damage at ilvl 10: {v}");
+        let mut run = Run::default();
+        assert!(!recipe_known(&run, 0));
+        if let Some(i) = super::super::waypoint::zone_of(0) {
+            if run.zone_best.len() <= i {
+                run.zone_best.resize(i + 1, 0);
+            }
+            run.zone_best[i] = 1;
+            assert!(recipe_known(&run, 0));
+        }
     }
 
     #[test]

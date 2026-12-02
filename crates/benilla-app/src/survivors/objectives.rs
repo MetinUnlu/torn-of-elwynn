@@ -39,6 +39,22 @@ pub(super) fn preview(k: usize, cycle: usize, visits: u32) -> u8 {
     1 + ((h >> 7) % OBJECTIVES.len() as u32) as u8
 }
 
+/// Torment's second objective for the same map and visit (0 before Torment): always a different
+/// one from [`preview`]'s, so the two pull the run in two directions at once.
+pub(super) fn preview_second(k: usize, cycle: usize, visits: u32) -> u8 {
+    if cycle < super::waypoint::CYCLES.len() {
+        return 0;
+    }
+    let n = OBJECTIVES.len() as u32;
+    let first = u32::from(preview(k, cycle, visits)) - 1;
+    let h = (k as u32 + 7)
+        .wrapping_mul(2_246_822_519)
+        .wrapping_add((cycle as u32).wrapping_mul(3_266_489_917))
+        .wrapping_add(visits.wrapping_mul(668_265_263));
+    let step = 1 + (h >> 11) % (n - 1);
+    1 + ((first + step) % n) as u8
+}
+
 /// What finishing objective `o` pays, for the Map Device row.
 pub(super) fn reward_text(o: u8) -> &'static str {
     match o {
@@ -50,9 +66,12 @@ pub(super) fn reward_text(o: u8) -> &'static str {
     }
 }
 
-/// Start a fresh objective for a newly opened map (`o` from [`preview`]).
-pub(super) fn start(run: &mut Run, o: u8) {
+/// Start fresh objectives for a newly opened map (`o` from [`preview`], `o2` from
+/// [`preview_second`], 0 for none).
+pub(super) fn start(run: &mut Run, o: u8, o2: u8) {
     run.objective = o.clamp(1, OBJECTIVES.len() as u8);
+    run.objective2 = if o2 == run.objective { 0 } else { o2.min(OBJECTIVES.len() as u8) };
+    run.obj_failed2 = false;
     run.obj_failed = false;
     run.obj_done = false;
     run.obj_count = 0;
@@ -61,8 +80,14 @@ pub(super) fn start(run: &mut Run, o: u8) {
 
 /// Mark the objective failed when `event` breaks it (a death, a potion).
 pub(super) fn fail_on(run: &mut Run, which: u8) {
-    if run.objective == which && !run.obj_done && matches!(run.area, AreaMode::Road { .. }) {
+    if run.obj_done || !matches!(run.area, AreaMode::Road { .. }) {
+        return;
+    }
+    if run.objective == which {
         run.obj_failed = true;
+    }
+    if run.objective2 == which {
+        run.obj_failed2 = true;
     }
 }
 
@@ -71,33 +96,53 @@ fn clock(secs: f32) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
-/// The road header's line: "Objective: Champion Hunt 3/8", with "(failed)" or "(done)".
+/// The road header's line: "Objective: Champion Hunt 3/8", with "(failed)" or "(done)"; in
+/// Torment "Objectives: Champion Hunt 3/8  +  Teetotal".
 pub(super) fn status_text(run: &Run) -> String {
-    let Some((name, _)) = OBJECTIVES.get(usize::from(run.objective).wrapping_sub(1)) else {
+    let first = one_status(run, run.objective, run.obj_failed);
+    if first.is_empty() {
+        return first;
+    }
+    let second = one_status(run, run.objective2, run.obj_failed2);
+    if second.is_empty() {
+        format!("Objective: {first}")
+    } else {
+        format!("Objectives: {first}  +  {second}")
+    }
+}
+
+fn one_status(run: &Run, o: u8, failed: bool) -> String {
+    let Some((name, _)) = OBJECTIVES.get(usize::from(o).wrapping_sub(1)) else {
         return String::new();
     };
-    let progress = match run.objective {
+    let progress = match o {
         HUNT => format!(" {}/{HUNT_TARGET}", run.obj_count.min(HUNT_TARGET)),
         SWIFT => format!(" {} / {}", clock(run.elapsed - run.map_started), clock(run.obj_par)),
         PILGRIM => format!(" {}/{}", run.obj_shrines.0, run.obj_shrines.1),
         _ => String::new(),
     };
     let tag = if run.obj_done {
-        if succeeded(run) { " (done)" } else { " (failed)" }
-    } else if run.obj_failed {
+        if holds(run, o, failed) { " (done)" } else { " (failed)" }
+    } else if failed {
         " (failed)"
     } else {
         ""
     };
-    format!("Objective: {name}{progress}{tag}")
+    format!("{name}{progress}{tag}")
 }
 
-/// Whether the objective holds right now (checked when the boss falls).
+/// Whether the (first) objective holds right now (checked when the boss falls).
+#[cfg(test)]
 pub(super) fn succeeded(run: &Run) -> bool {
-    if run.obj_failed {
+    holds(run, run.objective, run.obj_failed)
+}
+
+/// Whether objective `o` holds right now, given whether it has broken.
+fn holds(run: &Run, o: u8, failed: bool) -> bool {
+    if failed {
         return false;
     }
-    match run.objective {
+    match o {
         HUNT => run.obj_count >= HUNT_TARGET,
         UNTOUCHABLE | TEETOTAL => true,
         SWIFT => run.obj_par > 0.0 && run.elapsed - run.map_started <= run.obj_par,
@@ -106,11 +151,11 @@ pub(super) fn succeeded(run: &Run) -> bool {
     }
 }
 
-/// Pay a finished objective; returns what was given.
-pub(super) fn reward(run: &mut Run, rng: &mut Rng) -> String {
+/// Pay finished objective `o`; returns what was given.
+pub(super) fn reward(run: &mut Run, rng: &mut Rng, o: u8) -> String {
     let orbs = super::forge::ORB_NAMES;
     let boss_gold = super::balance::boss_gold(run.tier);
-    match run.objective {
+    match o {
         HUNT => {
             let k = rng.index(orbs.len());
             run.orbs[k] += 1;
@@ -158,15 +203,18 @@ pub(super) fn objective_tick(mut run: ResMut<Run>, mut rng: ResMut<Rng>, events:
     // boss's own banner has had the screen.
     if run.objective > 0 && run.road_boss_slain && !run.obj_done {
         run.obj_done = true;
-        let name = OBJECTIVES[usize::from(run.objective) - 1].0;
-        let msg = if succeeded(&run) {
-            let got = reward(&mut run, &mut rng);
-            format!("Objective complete: {name}! You receive {got}.")
-        } else {
-            format!("Objective failed: {name}.")
-        };
+        let mut parts = Vec::new();
+        for (o, failed) in [(run.objective, run.obj_failed), (run.objective2, run.obj_failed2)] {
+            let Some((name, _)) = OBJECTIVES.get(usize::from(o).wrapping_sub(1)) else { continue };
+            parts.push(if holds(&run, o, failed) {
+                let got = reward(&mut run, &mut rng, o);
+                format!("Objective complete: {name}! You receive {got}.")
+            } else {
+                format!("Objective failed: {name}.")
+            });
+        }
         run.version += 1;
-        run.obj_msg = Some(msg);
+        run.obj_msg = Some(parts.join("  "));
     }
     if run.obj_msg.is_some() && run.banner.is_none() {
         let msg = run.obj_msg.take();
@@ -225,8 +273,27 @@ mod tests {
         assert_eq!(all.len(), OBJECTIVES.len(), "every objective shows up");
         assert!(all.iter().all(|o| (1..=OBJECTIVES.len() as u8).contains(o)));
         let mut run = road_run(0);
-        start(&mut run, preview(0, 0, 0));
+        start(&mut run, preview(0, 0, 0), preview_second(0, 0, 0));
         assert!(run.objective >= 1 && !reward_text(run.objective).is_empty());
+        assert_eq!(run.objective2, 0, "one objective before Torment");
+    }
+
+    #[test]
+    fn torment_offers_a_second_different_objective() {
+        for k in 0..6 {
+            for v in 0..30 {
+                let (a, b) = (preview(k, 3, v), preview_second(k, 3, v));
+                assert!(b >= 1 && b as usize <= OBJECTIVES.len() && a != b, "{k} {v}: {a} {b}");
+            }
+            assert_eq!(preview_second(k, 2, 0), 0);
+        }
+        let mut run = road_run(0);
+        start(&mut run, HUNT, TEETOTAL);
+        run.obj_count = HUNT_TARGET;
+        assert_eq!(status_text(&run), "Objectives: Champion Hunt 8/8  +  Teetotal");
+        fail_on(&mut run, TEETOTAL);
+        assert!(succeeded(&run) && run.obj_failed2 && !run.obj_failed);
+        assert!(status_text(&run).ends_with("Teetotal (failed)"));
     }
 
     #[test]
@@ -235,7 +302,7 @@ mod tests {
         for o in 1..=OBJECTIVES.len() as u8 {
             let mut run = road_run(o);
             let (xp, level, orbs, gold) = (run.xp, run.level, run.orbs.iter().sum::<u32>(), run.gold);
-            let text = reward(&mut run, &mut rng);
+            let text = reward(&mut run, &mut rng, o);
             assert!(!text.is_empty());
             assert_eq!((run.xp, run.level), (xp, level));
             assert!(run.orbs.iter().sum::<u32>() > orbs || run.gold > gold);

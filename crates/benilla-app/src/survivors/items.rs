@@ -1793,15 +1793,37 @@ pub(super) fn drop_items(
         // Local mod (VISION 8.22): a map boss may drop one of its signature uniques.
         // Local mod (VISION 11.2): the Pinnacle drops two signature uniques from any map's set.
         if d.area_boss && run.pinnacle {
+            // The first comes from the map whose twist the hero beat fastest (VISION 11.2).
+            if run.pinnacle_since > 0.0 {
+                let (last, secs) = (run.pinnacle_phase, run.elapsed - run.pinnacle_since);
+                super::boss_twists::note_phase(&mut run.pinnacle_best, last, secs);
+            }
+            let fastest = (run.pinnacle_best.1 > 0.0)
+                .then_some(usize::from(run.pinnacle_best.0).min(BOSS_UNIQUES.len() - 1));
             for n in 0..2 {
-                let set = &BOSS_UNIQUES[rng.index(BOSS_UNIQUES.len())];
+                let k = match (n, fastest) {
+                    (0, Some(k)) => k,
+                    _ => rng.index(BOSS_UNIQUES.len()),
+                };
+                let set = &BOSS_UNIQUES[k];
                 let name = set[rng.index(set.len())];
                 if let Some(item) = roll_named_unique(&mut rng, name, ilvl + 3) {
                     let off = if n == 0 { Vec3::Z * 2.2 } else { -Vec3::Z * 2.2 };
                     spawn_ground(&mut commands, run.guid(), d.pos + off, item);
                 }
             }
-            run.banner = Some(("The Twisted Champion falls! Two signature uniques drop.".into(), 4.5));
+            run.banner = Some((
+                match fastest {
+                    Some(k) => format!(
+                        "The Twisted Champion falls! Fastest phase: {} ({:.0} s), so one treasure is {}'s.",
+                        super::boss_twists::TWISTS[k.min(super::boss_twists::TWISTS.len() - 1)].0,
+                        run.pinnacle_best.1,
+                        super::waypoint::ATLAS_PATH[k]
+                    ),
+                    None => "The Twisted Champion falls! Two signature uniques drop.".into(),
+                },
+                5.0,
+            ));
         }
         if d.area_boss && rng.f32() < SIGNATURE_CHANCE {
             if let Some(k) = super::waypoint::map_of(stage) {

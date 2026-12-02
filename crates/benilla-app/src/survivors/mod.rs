@@ -608,6 +608,9 @@ pub(super) struct Run {
     pub objective: u8,
     pub obj_failed: bool,
     pub obj_done: bool,
+    /// Torment's second objective (0 none) and whether it broke; shares the counters above.
+    pub objective2: u8,
+    pub obj_failed2: bool,
     pub obj_count: u32,
     pub obj_par: f32,
     pub obj_shrines: (u32, u32),
@@ -621,6 +624,10 @@ pub(super) struct Run {
     pub pinnacle_wins: u32,
     pub pinnacle: bool,
     pub pinnacle_phase: u8,
+    /// When the Pinnacle's current phase began (0 = not engaged yet), and the fastest phase so
+    /// far as `(phase, seconds)` (seconds 0 = none): it picks the first signature drop's map.
+    pub pinnacle_since: f32,
+    pub pinnacle_best: (u8, f32),
     pub key_map: bool,
     /// Local mod (VISION 11.3): the last notable pickups (Rare and up): name, where, colour.
     pub recent: Vec<(String, String, Color)>,
@@ -697,6 +704,8 @@ impl Default for Run {
             objective: 0,
             obj_failed: false,
             obj_done: false,
+            objective2: 0,
+            obj_failed2: false,
             obj_count: 0,
             obj_par: 0.0,
             obj_shrines: (0, 0),
@@ -706,6 +715,8 @@ impl Default for Run {
             pinnacle_wins: 0,
             pinnacle: false,
             pinnacle_phase: 0,
+            pinnacle_since: 0.0,
+            pinnacle_best: (0, 0.0),
             key_map: false,
             recent: Vec::new(),
             road_boss_slain: false,

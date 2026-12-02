@@ -1005,7 +1005,9 @@ Champion Hunt 3/8" (or "Swift Clear 2:10 / 6:20"), with "(failed)" as soon as it
 settles the moment the boss falls and is announced after the boss's banner. Each map row of the
 Map Device names the objective it offers and its reward ("Objective: Swift Clear (kill the boss
 within par time) for an Orb of Reforging and half the boss's gold"); the offer is fixed per map
-until the hero next comes home, so a reroll costs a town trip. Not yet: Torment's second objective. Not saved: an objective lives
+until the hero next comes home, so a reroll costs a town trip. Torment maps offer a **second, different objective** on the same
+row; the header reads "Objectives: Champion Hunt 3/8  +  Teetotal", each one breaks and pays on its
+own, and the boss banner reports both. Not saved: an objective lives
 for the map session (like the road itself).
 
 ### 11.2 A Pinnacle Fight for Torment  **[shipped, first version]** (`boss_twists::pinnacle_*`)
@@ -1030,7 +1032,10 @@ banner at each shift ("The Pinnacle shifts: Venom!"). Its Pack Leader phase call
 its Burrow phase burrows at 15/10/5%, so both land inside their own sixth. The kill drops two
 signature uniques picked from any map's set (plus the arena's own 25% signature roll) and counts a
 win (shown on the device row). Leaving the arena by recall, death or another map forfeits it,
-including the way back. Not yet: the "fastest phase picks a unique" rule and a sheet trophy line.
+including the way back. Each phase is timed from the boss's first aggro (`Run::pinnacle_best`); the
+first of the two drops comes from the set of the map whose twist was beaten fastest, and the kill
+banner says which ("Fastest phase: Venom (14 s), so one treasure is Gurubashi Arena's."), so a build
+can aim at a set. Not yet: a sheet trophy line.
 
 ### 11.3 Loot Feel: beams, sounds, the right amount of fanfare  **[building]** (pickup memory shipped)
 

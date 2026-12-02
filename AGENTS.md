@@ -365,7 +365,9 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     keystones; ~1,500 nodes, `TREE_WORDS = 32`, canvas 4,900 px. Not looked at in a window.
 67. **Objective preview and recent finds** (`objectives::preview`, `Run::recent`): Map Device rows name
     each map's objective and reward before travel (fixed until the next town visit); the `U` card
-    lists the last eight notable pickups with map and tier. Unit-tested only.
+    lists the last eight notable pickups with map and tier. Torment maps add a second, different
+    objective (`objectives::preview_second`, `Run::objective2`). The Pinnacle times its phases
+    (`boss_twists::note_phase`); the fastest picks the first signature drop's map. Unit-tested only.
 
 ## Known issues / not verified
 

@@ -94,7 +94,9 @@ character** from the pause menu shows the new start; old saves keep their skills
 18. **Passive tree (`P`)**: now ~1,500 nodes on a 4,900 px canvas. Pan to the tips of each wing
     for the apex keystones; check nothing overlaps and that zooming out still shows the whole tree.
 19. **Objective preview / recent finds**: the Map Device rows end with "Objective: ... for ...";
-    after picking up a Rare or better, `U` shows it under "Recent finds".
+    after picking up a Rare or better, `U` shows it under "Recent finds". In Torment the rows show a
+    "Second objective" too and the header joins both with "+". The Pinnacle's kill banner names the
+    fastest phase and which map's treasure it chose.
 
 What to watch for: the forge window is now 1010 px wide (three columns); check it fits your
 screen. The Burrow hides the boss with `Visibility::Hidden`; if the boss model still shows, it

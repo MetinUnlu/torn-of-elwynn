@@ -357,8 +357,14 @@ pub(super) fn build_waypoints(
                 // Local mod (VISION 11.1): the objective this map offers on this visit.
                 let o = super::objectives::preview(k, cycle, run.town_visits);
                 let (oname, odo) = super::objectives::OBJECTIVES[usize::from(o) - 1];
+                // Torment adds a second, different objective.
+                let o2 = super::objectives::preview_second(k, cycle, run.town_visits);
+                let second = match super::objectives::OBJECTIVES.get(usize::from(o2).wrapping_sub(1)) {
+                    Some((n2, d2)) => format!("\nSecond objective: {n2} ({d2}) for {}", super::objectives::reward_text(o2)),
+                    None => String::new(),
+                };
                 let sub = format!(
-                    "{sub}\nBoss: {}\nBoss treasure: {}\nObjective: {oname} ({odo}) for {}",
+                    "{sub}\nBoss: {}\nBoss treasure: {}\nObjective: {oname} ({odo}) for {}{second}",
                     twist.join(" + "),
                     sig.join(", "),
                     super::objectives::reward_text(o)
@@ -376,7 +382,7 @@ pub(super) fn build_waypoints(
                 WaypointAction::Pinnacle,
                 &format!("Pinnacle: the Twisted Champion  (keys: {})", run.pinnacle_keys),
                 &format!(
-                    "Gurubashi Arena, Tier {}, no packs: one boss that runs all six boss twists in turn. Drops two signature uniques. Keys drop from Silithus in Hell or later.{}",
+                    "Gurubashi Arena, Tier {}, no packs: one boss that runs all six boss twists in turn. Drops two signature uniques; the first is from the map whose twist you beat fastest. Keys drop from Silithus in Hell or later.{}",
                     super::boss_twists::PINNACLE_TIER,
                     if run.pinnacle_wins > 0 { format!(" Won {} times.", run.pinnacle_wins) } else { String::new() }
                 ),
@@ -582,15 +588,19 @@ pub(super) fn waypoint_clicks(
             run.map_kills = run.kills;
             // Local mod (VISION 11.1): every opened map rolls an objective.
             let o = super::objectives::preview(k, device.cycle, run.town_visits);
-            super::objectives::start(&mut run, o);
+            let o2 = super::objectives::preview_second(k, device.cycle, run.town_visits);
+            super::objectives::start(&mut run, o, o2);
             // Local mod (VISION 11.2): the Pinnacle (no packs, no objective, its own tier), and
             // whether this boss earns a key.
             run.pinnacle = pinnacle_now;
             run.pinnacle_phase = 0;
+            run.pinnacle_since = 0.0;
+            run.pinnacle_best = (0, 0.0);
             run.key_map = !pinnacle_now && super::boss_twists::earns_key(k, device.cycle);
             if pinnacle_now {
                 run.tier = super::boss_twists::PINNACLE_TIER;
                 run.objective = 0;
+                run.objective2 = 0;
             }
             let tier = run.tier;
             // A corruption adds one modifier the tier does not already roll.

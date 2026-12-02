@@ -96,6 +96,13 @@ pub(super) fn pinnacle_phase(life: f32) -> usize {
     (((1.0 - life.clamp(0.0, 1.0)) * TWISTS.len() as f32) as usize).min(TWISTS.len() - 1)
 }
 
+/// Record that Pinnacle phase `phase` took `secs`; keeps the fastest in `best`.
+pub(super) fn note_phase(best: &mut (u8, f32), phase: u8, secs: f32) {
+    if secs > 0.0 && (best.1 <= 0.0 || secs < best.1) {
+        *best = (phase, secs);
+    }
+}
+
 /// Whether clearing campaign map `k` in cycle `cycle` earns a Pinnacle Key.
 pub(super) fn earns_key(k: usize, cycle: usize) -> bool {
     k == KEY_MAP && cycle >= 2
@@ -156,7 +163,16 @@ pub(super) fn boss_twists(
                 .find(|(_, _, e, _)| e.area_boss && !e.dead)
                 .map_or(1.0, |(_, _, e, _)| e.hp / e.max_hp.max(1.0));
             let phase = pinnacle_phase(life);
-            if run.pinnacle_phase != phase as u8 && bosses.iter().any(|(_, _, e, _)| e.area_boss && e.aggro) {
+            let engaged = bosses.iter().any(|(_, _, e, _)| e.area_boss && e.aggro);
+            if engaged && run.pinnacle_since <= 0.0 {
+                run.pinnacle_since = run.elapsed.max(0.001);
+            }
+            if run.pinnacle_phase != phase as u8 && engaged {
+                // Time the phase just finished (a burst through several counts once, for the
+                // first); the next phase's clock starts now.
+                let (old, secs) = (run.pinnacle_phase, run.elapsed - run.pinnacle_since);
+                note_phase(&mut run.pinnacle_best, old, secs);
+                run.pinnacle_since = run.elapsed;
                 run.pinnacle_phase = phase as u8;
                 run.banner = Some((format!("The Pinnacle shifts: {}!", TWISTS[phase].0), 2.5));
             }
@@ -332,6 +348,12 @@ mod tests {
         assert_eq!(pinnacle_phase(0.01), 5);
         assert_eq!(pinnacle_phase(0.0), 5);
         assert!(earns_key(KEY_MAP, 2) && earns_key(KEY_MAP, 4));
+        let mut best = (0, 0.0);
+        note_phase(&mut best, 0, 20.0);
+        note_phase(&mut best, 1, 12.0);
+        note_phase(&mut best, 2, 15.0);
+        note_phase(&mut best, 3, 0.0);
+        assert_eq!(best, (1, 12.0), "the fastest phase wins; a zero-length one does not count");
         assert!(!earns_key(KEY_MAP, 1) && !earns_key(0, 2));
         assert_eq!(waypoint::ATLAS_PATH[PINNACLE_MAP], "Gurubashi Arena");
         assert_eq!(waypoint::ATLAS_PATH[KEY_MAP], "Gates of Ahn'Qiraj");

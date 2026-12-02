@@ -968,3 +968,74 @@ circle, 3.5 yd, twice their hit): melee heroes learn to step off the corpses, an
 kills becomes a field of circles. **Vampiric** packs heal 4% of their life with every blow that
 lands: kiting or bursting beats trading hits. The wake banner names the counter ("Volatile
 champions: they explode on death: step away from the corpses!") and the death recap explains it.
+
+## 11. Next Designs (2026-12-02, after the second balance round; not built)
+
+These follow from the owner's playtest notes: power came too fast, loot was noise, gold meant
+nothing. Chapter 10 fixed the numbers; chapter 11 is about giving each run something to *aim at*
+beyond "clear the road".
+
+### 11.1 Map Objectives  **[designed]**
+
+**Why.** A road is a straight line of groups and a boss. PoE's map objectives and Diablo's bounties
+give a run a second goal that changes *how* you play it, not only how long.
+
+**Rules.** Each map run rolls one objective when it opens (shown in the Map Device row before
+travel and in the road header under the area level):
+
+| Objective | Condition | Reward on success |
+|---|---|---|
+| **Champion Hunt** | kill every champion pack on the road (count shown, e.g. 3/5) | one crafting orb of choice |
+| **Untouchable** | reach the boss without dying | +50% boss gold, one extra gear roll at +1 rarity |
+| **Swift Clear** | boss down within par time (par = groups x 6 s) | a Gemcutter's polish voucher (free Polish) |
+| **Shrine Pilgrim** | take every shrine on the road | +1 star progress toward the atlas |
+| **No Potions** | never drink | a guaranteed reagent and +25% magic find on the boss |
+
+The objective is optional and never blocks the exit portal. Failing it is silent until the boss
+dies ("Objective failed: Untouchable"). Torment rolls two objectives. **Design guard:** rewards
+are *things* (orbs, polish, a roll), not raw XP, so they cannot undo the chapter-10 curve.
+
+### 11.2 A Pinnacle Fight for Torment  **[designed]**
+
+**Why.** Torment repeats forever; it needs a summit. Diablo's Uber bosses: a fight you build a
+character *for*.
+
+**Rules.** Clearing Silithus in Hell grants a **Pinnacle Key** (an orb-like pickup). Using it at the
+Map Device opens a short arena road in Gurubashi Arena: no packs, one boss carrying **all six
+twists** in sequence (a phase per 1/6 of its life: Pack Leader adds -> bombs -> mend -> Venom ->
+eruption -> burrow), Hell telegraph speeds, area level = Torment I + 5. It drops two of the six
+signature uniques (one chosen by the map order of the phase you finished fastest) and a **Pinnacle
+trophy** line on the character sheet. One key per Hell Silithus clear; keys stack.
+
+### 11.3 Loot Feel: beams, sounds, the right amount of fanfare  **[designed]**
+
+**Why.** Fewer drops (chapter 10) means each good one must *feel* like an event, or the game
+gets quieter without getting better.
+
+**Rules.**
+- **Beams.** Epic drops get a thin vertical light (a reused spell visual, the area object path the
+  boss pools use, radius 0.3 yd); uniques a gold one; a T1 affix a short white flash. Nothing for
+  white/green/Rare.
+- **Sounds.** A distinct clink per class: Rare (soft), Epic (bell), unique (choir), gem (glass).
+  The engine's sound kit already plays WoW UI sounds; use existing `Sound\Interface\*` entries.
+- **Drop banner discipline.** Only uniques and boss signature drops get the screen banner. Epic drops
+  name themselves through the beam and the label; everything else is quiet.
+- **Pickup memory.** The last 8 notable pickups (Rare+) list on the character sheet with where they
+  dropped ("Westfall T2, champion"), so a good find has a story.
+
+### 11.4 The Collection: uniques log and boss trophies  **[designed]**
+
+**Why.** 18 uniques plus six signature sets are a collection; nothing tells the player which ones
+they have seen. A log turns "another drop" into "the one I was missing".
+
+**Rules.** A **Collection** tab on the character screen: every unique as a dimmed icon until first
+found (then lit, with the date, map and tier). Bosses list the tiers they fell at. Completing a
+map's signature set (both its uniques found) grants +1% magic find, account-wide (all class saves:
+stored in a shared `survivors-collection.txt`). Completion counter in the header ("Uniques 7/18").
+
+### 11.5 Order of work
+
+1. 11.3 beams and sounds (small, cosmetic, needs one look in a window to tune).
+2. 11.1 objectives (data plus a header line; unit-testable conditions).
+3. 11.4 collection (save format plus one sheet tab).
+4. 11.2 pinnacle (reuses the twists; needs objectives' "run state" plumbing first).

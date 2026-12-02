@@ -62,6 +62,8 @@ pub(super) enum AdminAction {
     ReloadLayout,
     DropLootPack,
     GiveSupportGems,
+    /// Local mod (VISION 12.1): the hero's class tier set, all four pieces into the bag.
+    GiveClassSet,
     SetRarity(Rarity),
     GiveGear(Slot, usize),
     GiveSkill(&'static str),
@@ -294,6 +296,17 @@ pub(super) fn admin_clicks(
             }
             banner = Some(format!("Added {added} Support Gems to your bag (I)"));
         }
+        AdminAction::GiveClassSet => {
+            let set = super::sets::SETS.iter().position(|d| d.class_id == run.class.id).unwrap_or(0);
+            let ilvl = run.level.max(1);
+            let mut added = 0u32;
+            for k in 0..4 {
+                if run.inv.bag_put(super::sets::make_piece(set, k, ilvl)).is_ok() {
+                    added += 1;
+                }
+            }
+            banner = Some(format!("Added {added} {} pieces to your bag (I)", super::sets::SETS[set].name));
+        }
         AdminAction::SetRarity(r) => {
             admin.rarity = r;
             admin.version += 1;
@@ -476,6 +489,7 @@ pub(super) fn build_admin(
                 button_row(col, f, &[
                     (AdminAction::DropLootPack, "Drop Loot Pack", hud::GOLD_TONE),
                     (AdminAction::GiveSupportGems, "+Support Gems", super::cards::RARE),
+                    (AdminAction::GiveClassSet, "+Class Set", Color::srgb(0.12, 1.0, 0.0)),
                     (AdminAction::ReloadLayout, "Reload Layout", Color::WHITE),
                 ]);
             });

@@ -31,6 +31,7 @@ mod mobility;
 mod potions;
 mod road_events;
 mod save;
+mod sets;
 mod sheet;
 mod town;
 mod town_scene;
@@ -781,6 +782,10 @@ impl Run {
             for &(stat, v) in &it.mods {
                 items::apply(&mut s, stat, v);
             }
+        }
+        // Local mod (VISION 12.1): tier-set bonuses at two and four pieces.
+        for (stat, v) in sets::bonuses(&self.inv.gear) {
+            items::apply(&mut s, stat, v);
         }
         for (stat, v) in tree::mastery_bonuses(self) {
             items::apply(&mut s, stat, v);

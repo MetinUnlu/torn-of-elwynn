@@ -1709,17 +1709,16 @@ pub(super) fn roll_unique(rng: &mut Rng, item_level: u32) -> Item {
     make_unique(rng, u, item_level)
 }
 
-fn make_unique(rng: &mut Rng, u: &UniqueDef, item_level: u32) -> Item {
+/// A fixed (unique or set) bonus at `item_level`: bonuses grow 10% a level; specials and prices
+/// (negatives) stay put.
+pub(super) fn unique_value(stat: Stat, v: f32, item_level: u32) -> f32 {
     let lv = 1.0 + 0.10 * (item_level.max(1) - 1) as f32;
-    let mods = u
-        .mods
-        .iter()
-        .map(|&(stat, v)| {
-            let scaled = scales_with_level(stat) && !SPECIALS.contains(&stat);
-            // A price (negative) stays put; only the bonuses grow.
-            (stat, if scaled && v > 0.0 { v * lv } else { v })
-        })
-        .collect();
+    let scaled = scales_with_level(stat) && !SPECIALS.contains(&stat);
+    if scaled && v > 0.0 { v * lv } else { v }
+}
+
+fn make_unique(rng: &mut Rng, u: &UniqueDef, item_level: u32) -> Item {
+    let mods = u.mods.iter().map(|&(stat, v)| (stat, unique_value(stat, v, item_level))).collect();
     let visuals = u.slot.visuals(0);
     Item {
         name: u.name.to_string(),
@@ -1777,15 +1776,24 @@ pub(super) fn drop_items(
             // Bosses drop three item levels above the map.
             let ilvl = if d.boss { ilvl + 3 } else { ilvl };
             let unique = if d.boss { UNIQUE_CHANCE_BOSS } else { UNIQUE_CHANCE } * (1.0 + mf);
+            // Local mod (VISION 12.1): a tier-set piece, mostly the hero's own class's.
+            let set = if d.boss { super::sets::SET_CHANCE_BOSS } else { super::sets::SET_CHANCE } * (1.0 + mf);
             let item = if rng.f32() < unique {
                 roll_unique(&mut rng, ilvl)
+            } else if rng.f32() < set {
+                let held: Vec<String> =
+                    run.inv.gear.iter().chain(run.inv.bag.iter()).flatten().map(|it| it.name.clone()).collect();
+                super::sets::roll_drop(&mut rng, run.class.id, &held, ilvl)
             } else {
                 let slot = Slot::ALL[rng.index(Slot::ALL.len())];
                 let rarity = roll_rarity_mf(&mut rng, d.boss, mf);
                 let base_idx = rng.index(slot.bases().len());
                 roll_gear_for_level(&mut rng, ilvl, slot, base_idx, rarity)
             };
-            if item.rarity == Rarity::Legendary {
+            if let Some((s, _)) = super::sets::set_of(&item.name) {
+                let set = super::sets::SETS[s].name;
+                run.banner = Some((format!("A set piece drops: {} ({set})!", item.name), 4.0));
+            } else if item.rarity == Rarity::Legendary {
                 run.banner = Some((format!("A unique drops: {}!", item.name), 4.0));
             }
             spawn_ground(&mut commands, run.guid(), d.pos - Vec3::X * 0.8, item);

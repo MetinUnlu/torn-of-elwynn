@@ -97,6 +97,9 @@ character** from the pause menu shows the new start; old saves keep their skills
     after picking up a Rare or better, `U` shows it under "Recent finds". In Torment the rows show a
     "Second objective" too and the header joins both with "+". The Pinnacle's kill banner names the
     fastest phase and which map's treasure it chose.
+20. **Tier sets**: F1 -> **+Class Set**, equip the four pieces from the bag (I). Hover one: the
+    green set block should show 4/4 with both bonuses lit, and the stats panel should jump. Check
+    the hero's look in the set's armour (cloth, leather, mail or plate).
 
 What to watch for: the forge window is now 1010 px wide (three columns); check it fits your
 screen. The Burrow hides the boss with `Visibility::Hidden`; if the boss model still shows, it

@@ -369,6 +369,10 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     objective (`objectives::preview_second`, `Run::objective2`). The Pinnacle times its phases
     (`boss_twists::note_phase`); the fastest picks the first signature drop's map. Collection finds
     carry the date (`collection::today`). Unit-tested only.
+68. **Tier sets** (`sets.rs`, VISION 12.1): nine four-piece class sets (WoW tier 1 names) on Head,
+    Chest, Hands, Feet; (2) and (4) bonuses in `Run::stats`; 1.5% of gear drops (12% bosses), three
+    in four your class, smart loot favours missing pieces; tooltip set block; `U` card counts pieces;
+    F1 **+Class Set**. Unit-tested only.
 
 ## Known issues / not verified
 

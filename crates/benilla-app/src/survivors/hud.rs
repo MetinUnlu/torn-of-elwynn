@@ -2374,6 +2374,7 @@ pub(super) fn stat_total(stat: Stat, s: &Stats) -> String {
 fn item_tip(
     it: &super::items::Item,
     stats: &Stats,
+    gear: &[Option<super::items::Item>],
     spells: Option<&crate::ui_action::Spells>,
     hint: &str,
 ) -> Vec<TipLine> {
@@ -2411,6 +2412,10 @@ fn item_tip(
                     line = line.right("implicit".to_string(), Color::srgb(0.6, 0.6, 0.6));
                 }
                 l.push(line);
+            }
+            // Local mod (VISION 12.1): the set block, lit by what is worn.
+            for (text, c) in super::sets::tip_lines(it, gear) {
+                l.push(TipLine::new(text, c));
             }
             l
         }
@@ -2671,10 +2676,10 @@ pub(super) fn icon_tooltip(
             .get(i)
             .map(|&(p, level)| passive_tip(p, level, &stats)),
         TipFor::Gear(i) => run.inv.gear.get(i).cloned().flatten().map(|it| {
-            item_tip(&it, &stats, spells.as_deref(), "Click: take it off")
+            item_tip(&it, &stats, &run.inv.gear, spells.as_deref(), "Click: take it off")
         }),
         TipFor::Skill(i) => run.inv.skills.get(i).cloned().flatten().map(|it| {
-            let mut lines = item_tip(&it, &stats, spells.as_deref(), "Click: take it off");
+            let mut lines = item_tip(&it, &stats, &run.inv.gear, spells.as_deref(), "Click: take it off");
             // Local mod: progress toward the next rank earned through use.
             if let super::items::ItemKind::Skill(key) = it.kind {
                 let text = if it.level >= data::MAX_ABILITY_LEVEL {
@@ -2690,7 +2695,7 @@ pub(super) fn icon_tooltip(
         }),
         TipFor::Bag(i) => run.inv.bag.get(i).cloned().flatten().map(|it| {
             let hint = format!("Click: use   Right-click: sell for {} gold", it.value());
-            let mut lines = item_tip(&it, &stats, spells.as_deref(), &hint);
+            let mut lines = item_tip(&it, &stats, &run.inv.gear, spells.as_deref(), &hint);
             if let super::items::ItemKind::Gear(slot) = it.kind {
                 if let Some(worn) = &run.inv.gear[slot.index()] {
                     lines.insert(lines.len() - 1, TipLine::new(format!("Worn now: {}", worn.name), DIM));
@@ -2732,6 +2737,7 @@ pub(super) fn icon_tooltip(
             Some(item_tip(
                 &super::items::Item::skill(key, rank),
                 &stats,
+                &run.inv.gear,
                 spells.as_deref(),
                 "Click: slot or rank up",
             ))
@@ -2768,10 +2774,10 @@ pub(super) fn icon_tooltip(
             // Local mod: the featured ware's premium shows in its tooltip too.
             let price = merchant.price(i, &it);
             let hint = format!("Click: buy for {price} gold");
-            item_tip(&it, &stats, spells.as_deref(), &hint)
+            item_tip(&it, &stats, &run.inv.gear, spells.as_deref(), &hint)
         }),
         TipFor::Stash(i) => stash.slots.get(i).cloned().flatten().map(|it| {
-            item_tip(&it, &stats, spells.as_deref(), "Click: withdraw to your bag")
+            item_tip(&it, &stats, &run.inv.gear, spells.as_deref(), "Click: withdraw to your bag")
         }),
         TipFor::Support(gem) => Some(vec![
             TipLine::new(gem.name(), gem.color())

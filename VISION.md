@@ -1115,3 +1115,62 @@ node, so saved allocations keep their indices. `TREE_WORDS` 16 -> 32 (2,048 node
 with fewer words still load), canvas 3,500 -> 4,900 px (`CENTER` 2,450). The existing tests now
 guard the bigger tree: no two nodes closer than their radii plus the gap, every node reachable
 from the Origin, every keystone with a bonus and a price, the count at 1,400 or more.
+
+## 12. Tier Sets (Diablo's green sets in WoW's tier-1 clothes)
+
+### 12.1 Nine class sets  **[shipped, first version]** (`sets.rs`)
+
+**Why.** Uniques give one slot a story; rares give a puzzle. Nothing yet asks the player to
+*assemble* something over many maps. Diablo II's set items and WoW's raid tiers are the most
+remembered loot in either game because a set is a long-term goal you can see filling in: "two of
+four Arcanist pieces, the bonus is live, two to go". They also give a slot choice real weight:
+wearing the fourth piece means giving up a Rare with a T1 affix in that slot.
+
+**Rules.**
+- **One set per class, named after WoW's tier 1** (Molten Core): Battlegear of Might (Warrior),
+  Lawbringer Armor (Paladin), Giantstalker Armor (Hunter), Nightslayer Armor (Rogue), Vestments of
+  Prophecy (Priest), The Earthfury (Shaman), Arcanist Regalia (Mage), Felheart Raiment (Warlock),
+  Cenarion Raiment (Druid).
+- **Four pieces each: Head, Chest, Hands, Feet**, named the WoW way ("Arcanist Crown", "Gauntlets
+  of Might", "Nightslayer Boots"). Weapon and Ring stay free for uniques and rares, so a full set
+  still leaves two slots of build choice.
+- **Each piece** carries two fixed bonuses, picked by slot and the set's main attribute: Head =
+  attribute + life, Chest = life + armour (cloth: spell damage), Hands = cast speed + crit, Feet =
+  move speed + attribute. They scale with item level like a unique's, so a Torment piece outgrows a
+  Normal one, and a piece found early is worth replacing later.
+- **The set bonus** is the point: a **(2)** bonus about the size of a tree notable, and a **(4)**
+  bonus as strong as a keystone **without a price**: that is what the four slots cost. Each one
+  pushes the class's signature: Might is a melee brawler (area, physical damage, life on kill),
+  Giantstalker a volley archer (+1 projectile), Nightslayer a crit dodger, Arcanist +1 to all
+  skills with fire and frost, Felheart a leeching shadow caster, and so on (table in `sets.rs`).
+- **Look.** Pieces are uniques in the game's sense (orange name, fixed power: the forge, the bench
+  and Augment refuse them) and wear the set's armour type on the 3D hero: plate for Might and
+  Lawbringer, mail for Giantstalker and Earthfury, leather for Nightslayer and Cenarion, cloth for
+  the three casters.
+- **Tooltip.** Under the piece's bonuses, in green: the set name and count "Arcanist Regalia
+  (2/4)", the four piece names (worn in green, missing in grey), then "(2) +15% spell damage, +15%
+  frost damage" and "(4) ..." lit when active, grey when not. The bag comparison works as for any
+  gear.
+- **Drops.** 1.5% of gear drops become a set piece (12% for bosses), raised by magic find like
+  uniques. Three in four are your own class's set; the rest any class (stash them for a reroll).
+  **Smart loot:** an own-class drop picks a piece you do not wear or carry 70% of the time, so a set
+  completes in roughly 15-25 maps instead of a coupon-collector grind. The drop banner reads
+  "A set piece drops: Arcanist Gloves (Arcanist Regalia)!".
+- **Collection.** Set pieces are logged with the uniques (the `U` card gets a "Tier sets" line:
+  pieces found per set).
+- **Not in this version.** Set pieces at the gamble table, a sixth "Tier 2" set per class, and
+  pieces showing their own WoW model (they use the armour type's existing looks).
+
+**Design guard.** The (4) bonus must never beat four Rares with T1 affixes by itself in raw
+numbers; it wins by *focus* (all of it for one damage type or one mechanic). The unit test checks
+that every set has four distinct slots, every bonus is positive, and the smart-loot pick never
+returns a piece the hero already holds while one is missing.
+
+**As built.** `sets::SETS` holds the nine sets; a piece is a `Rarity::Legendary` item whose name
+`sets::set_of` recognises, so saves, labels, the loot filter, auto-salvage and the forge's refusal
+all work unchanged. Piece bonuses scale through `items::unique_value` (the same rule as uniques).
+`Run::stats` adds `sets::bonuses(&inv.gear)` after the gear. The drop roll sits right after the
+unique roll in `items::drop_items` (1.5% / 12% bosses, times 1 + magic find); the smart-loot
+check looks at worn and bag items (not the stash). The F1 dev panel has **+Class Set** (all four
+pieces of the hero's class at its level) for trying the bonuses. Not seen in a window yet: the
+tooltip block and the hero's look in each armour type.

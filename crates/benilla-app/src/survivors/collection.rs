@@ -255,6 +255,33 @@ pub(super) fn collection_card(
                 11.5,
                 if seen.is_empty() { dim } else { gold },
             ));
+            // Local mod (VISION 12.1): tier-set pieces found, per set.
+            let sets = &super::sets::SETS;
+            let pieces = |d: &super::sets::SetDef| d.pieces.iter().filter(|p| coll.has(p)).count();
+            let total: usize = sets.iter().map(pieces).sum();
+            c.spawn((
+                Node {
+                    margin: UiRect::top(Val::Px(6.0)),
+                    ..default()
+                },
+                hud::text_bundle(
+                    f,
+                    format!("Tier sets  ({total}/{} pieces)", sets.len() * 4),
+                    12.0,
+                    Color::srgb(0.70, 0.66, 0.58),
+                ),
+            ));
+            let started: Vec<String> = sets
+                .iter()
+                .filter(|d| pieces(d) > 0)
+                .map(|d| format!("{} {}/4", d.name, pieces(d)))
+                .collect();
+            c.spawn(hud::text_bundle(
+                f,
+                if started.is_empty() { "  none yet".to_string() } else { format!("  {}", started.join(", ")) },
+                11.5,
+                if started.is_empty() { dim } else { Color::srgb(0.12, 1.0, 0.0) },
+            ));
             // Local mod (VISION 11.3): this session's notable pickups, newest first.
             if !run.recent.is_empty() {
                 c.spawn((

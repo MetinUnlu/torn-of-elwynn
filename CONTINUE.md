@@ -83,8 +83,8 @@ character** from the pause menu shows the new start; old saves keep their skills
 11. **Gem quality**: dropped supports show "Quality N%"; select one at the forge and Polish it
     (+5%, up to 20%). Socket tooltips show quality too.
 12. **Arcanist Lyra**: a "Skill Tomes" shelf under the support gems (four unowned class skills).
-14. **Champions**: Volatile packs leave burst circles where they die; Vampiric packs heal on hit.
 13. **Death**: respawning now also costs 5% of the level's XP in Normal (more in later cycles).
+14. **Champions**: Volatile packs leave burst circles where they die; Vampiric packs heal on hit.
 
 What to watch for: the forge window is now 1010 px wide (three columns); check it fits your
 screen. The Burrow hides the boss with `Visibility::Hidden`; if the boss model still shows, it

@@ -367,7 +367,8 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     each map's objective and reward before travel (fixed until the next town visit); the `U` card
     lists the last eight notable pickups with map and tier. Torment maps add a second, different
     objective (`objectives::preview_second`, `Run::objective2`). The Pinnacle times its phases
-    (`boss_twists::note_phase`); the fastest picks the first signature drop's map. Unit-tested only.
+    (`boss_twists::note_phase`); the fastest picks the first signature drop's map. Collection finds
+    carry the date (`collection::today`). Unit-tested only.
 
 ## Known issues / not verified
 

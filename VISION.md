@@ -1075,7 +1075,9 @@ then each map boss's three signature uniques (found ones in gold with "Westfall 
 as "???"), then the other uniques found anywhere. A first find adds "new in your Collection (U)"
 to the pickup banner. The log is `survivors-collection.txt` beside the class saves, shared by every
 class, written on each new find and never before it has been read. Finished sets feed
-`Run::collection_mf` into `Run::stats`. Not yet: dates and boss tiers in the log.
+`Run::collection_mf` into `Run::stats`. Each new find is stamped with the day (UTC), so the card
+reads "Thunderfury  (Westfall T2, 2026-12-02)"; finds logged before this keep their old place text.
+Not yet: the tiers each boss fell at.
 
 ### 11.5 Order of work
 

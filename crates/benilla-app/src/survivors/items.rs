@@ -1940,7 +1940,12 @@ pub(super) fn collect_items(
             }
             // Local mod (VISION 11.4): a unique's first find goes into the Collection.
             let new_find = item.rarity == Rarity::Legendary && {
-                let place = format!("{} T{}", selection.stage_def().name, run.tier);
+                let place = format!(
+                    "{} T{}, {}",
+                    selection.stage_def().name,
+                    run.tier,
+                    super::collection::today()
+                );
                 let fresh = coll.record(&item.name, &place);
                 if fresh {
                     super::collection::save(&coll);

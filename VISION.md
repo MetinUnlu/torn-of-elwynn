@@ -1116,6 +1116,22 @@ with fewer words still load), canvas 3,500 -> 4,900 px (`CENTER` 2,450). The exi
 guard the bigger tree: no two nodes closer than their radii plus the gap, every node reachable
 from the Origin, every keystone with a bonus and a price, the count at 1,400 or more.
 
+**Untangled links (the owner's "nodes go over each other").** The no-overlap test only kept
+*nodes* apart. Drawing the whole tree offline (an ignored test, `dump_tree_layout`, writes every
+node and link) showed what still looked broken: 99 links drawn straight across nodes they did not
+join (mostly hub-to-hub links between chained wheels running over the next ring) and 191 pairs of
+crossing links (wheels left from the far side of their own ring, and knots in the core). Two passes
+now run after the relaxation:
+- `route_through`: a link drawn across a node joins it (`a-b` becomes `a-i-b`). The picture does not
+  change; the rules now match it.
+- `untangle`: a link that crosses others slides one end to a node at most two links away when that
+  crosses fewer links and runs over no node, so everything stays reachable and each wheel is left
+  from the side facing its next wheel.
+Result: 0 links across nodes, 0 crossing pairs (both now unit tests), 1,917 links. Saved
+allocations load unchanged; a node taken under the old wiring keeps its bonus even if it now hangs
+off a different neighbour (Brother Sammuel's refund resets it cleanly). A few near-parallel links
+still run close together beside the core keystones.
+
 ## 12. Tier Sets (Diablo's green sets in WoW's tier-1 clothes)
 
 ### 12.1 Nine class sets  **[shipped, first version]** (`sets.rs`)

@@ -675,7 +675,142 @@ fn build_graph() -> Graph {
     }
 
     relax(&mut nodes);
+    route_through(&nodes, &mut links);
+    untangle(&nodes, &mut links);
     Graph { nodes, links }
+}
+
+/// Whether segments `p1`-`p2` and `p3`-`p4` cross (touching ends do not count).
+fn segs_cross(p1: (f32, f32), p2: (f32, f32), p3: (f32, f32), p4: (f32, f32)) -> bool {
+    let ccw = |a: (f32, f32), b: (f32, f32), c: (f32, f32)| (c.1 - a.1) * (b.0 - a.0) - (b.1 - a.1) * (c.0 - a.0);
+    let (d1, d2) = (ccw(p3, p4, p1), ccw(p3, p4, p2));
+    let (d3, d4) = (ccw(p1, p2, p3), ccw(p1, p2, p4));
+    d1 * d2 < 0.0 && d3 * d4 < 0.0
+}
+
+/// How many links (other than number `skip`) the segment `a`-`b` crosses.
+fn crossings(nodes: &[NodeDef], links: &[(usize, usize)], a: usize, b: usize, skip: usize) -> usize {
+    let at = |i: usize| (nodes[i].x, nodes[i].y);
+    links
+        .iter()
+        .enumerate()
+        .filter(|&(k, &(c, d))| k != skip && c != a && c != b && d != a && d != b)
+        .filter(|&(_, &(c, d))| segs_cross(at(a), at(b), at(c), at(d)))
+        .count()
+}
+
+/// Local mod (VISION 8.10): links that cross other links make the tree read as a knot. For each
+/// crossing link, slide one end to a node at most two links away (so everything stays reachable)
+/// when that crosses fewer links and draws across no node: a wheel is then left from the side
+/// facing where the link goes.
+fn untangle(nodes: &[NodeDef], links: &mut Vec<(usize, usize)>) {
+    let dist = |a: usize, b: usize| (nodes[a].x - nodes[b].x).hypot(nodes[a].y - nodes[b].y);
+    for _ in 0..6 {
+        let mut changed = false;
+        for k in 0..links.len() {
+            let (a, b) = links[k];
+            let base = crossings(nodes, links, a, b, k);
+            if base == 0 {
+                continue;
+            }
+            let limit = (dist(a, b) * 1.3).max(120.0);
+            let mut best: Option<(usize, f32, (usize, usize))> = None;
+            for (moving, keep) in [(a, b), (b, a)] {
+                // Nodes within two links of `moving`, not using link `k` itself.
+                let mut near = vec![moving];
+                for _ in 0..2 {
+                    let step: Vec<usize> = links
+                        .iter()
+                        .enumerate()
+                        .filter(|&(j, _)| j != k)
+                        .filter_map(|(_, &(x, y))| {
+                            if near.contains(&x) {
+                                Some(y)
+                            } else if near.contains(&y) {
+                                Some(x)
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    for n in step {
+                        if !near.contains(&n) {
+                            near.push(n);
+                        }
+                    }
+                }
+                for &c in near.iter().skip(1) {
+                    if c == keep || dist(c, keep) > limit || node_on_link(nodes, c, keep).is_some() {
+                        continue;
+                    }
+                    let cr = crossings(nodes, links, c, keep, k);
+                    let len = dist(c, keep);
+                    if cr < base && best.is_none_or(|(bc, bl, _)| cr < bc || (cr == bc && len < bl)) {
+                        best = Some((cr, len, (c, keep)));
+                    }
+                }
+            }
+            if let Some((_, _, link)) = best {
+                links[k] = link;
+                changed = true;
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        links.retain(|&(a, b)| seen.insert((a.min(b), a.max(b))));
+        if !changed {
+            break;
+        }
+    }
+}
+
+/// How close (centre to line) a link may pass a node it does not join before it reads as joining it.
+fn passes_over(n: &NodeDef) -> f32 {
+    node_size(n) * 0.5 + 1.0
+}
+
+/// The node a link `a`-`b` is drawn across (the one nearest `a`), if any.
+fn node_on_link(nodes: &[NodeDef], a: usize, b: usize) -> Option<usize> {
+    let (ax, ay, bx, by) = (nodes[a].x, nodes[a].y, nodes[b].x, nodes[b].y);
+    let (dx, dy) = (bx - ax, by - ay);
+    let len2 = (dx * dx + dy * dy).max(1e-6);
+    let mut best: Option<(f32, usize)> = None;
+    for (i, n) in nodes.iter().enumerate() {
+        if i == a || i == b {
+            continue;
+        }
+        let t = (((n.x - ax) * dx + (n.y - ay) * dy) / len2).clamp(0.0, 1.0);
+        let (px, py) = (ax + t * dx, ay + t * dy);
+        if (n.x - px).hypot(n.y - py) < passes_over(n) && best.is_none_or(|(bt, _)| t < bt) {
+            best = Some((t, i));
+        }
+    }
+    best.map(|(_, i)| i)
+}
+
+/// Local mod (VISION 8.10, the owner's "nodes go over each other"): a link drawn straight across
+/// another node looks as if it joins that node, so make it join it: `a`-`b` becomes `a`-`i`-`b`.
+/// The picture is unchanged; only the rules now match what the player sees.
+fn route_through(nodes: &[NodeDef], links: &mut Vec<(usize, usize)>) {
+    for _ in 0..12 {
+        let mut changed = false;
+        let mut out = Vec::with_capacity(links.len() + 16);
+        for &(a, b) in links.iter() {
+            match node_on_link(nodes, a, b) {
+                Some(i) => {
+                    out.push((a, i));
+                    out.push((i, b));
+                    changed = true;
+                }
+                None => out.push((a, b)),
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|&(a, b)| seen.insert((a.min(b), a.max(b))));
+        *links = out;
+        if !changed {
+            break;
+        }
+    }
 }
 
 const STR_RING4: [Theme; 7] = [
@@ -1658,6 +1793,43 @@ pub(super) fn build_skill_tree(
 mod tests {
     use super::*;
     use std::collections::{HashSet, VecDeque};
+
+    /// Local mod: `SURVIVORS_TREE_DUMP=<file> cargo test ... dump_tree_layout -- --ignored` writes
+    /// every node (`n x y size notable keystone`) and link (`l a b`) for offline drawing.
+    #[test]
+    #[ignore]
+    fn dump_tree_layout() {
+        let Ok(path) = std::env::var("SURVIVORS_TREE_DUMP") else { return };
+        let mut out = String::new();
+        for n in NODES.iter() {
+            out.push_str(&format!("n {} {} {} {} {}
+", n.x, n.y, node_size(n), n.notable as u8, n.keystone as u8));
+        }
+        for (a, b) in LINKS.iter() {
+            out.push_str(&format!("l {a} {b}
+"));
+        }
+        std::fs::write(path, out).unwrap();
+    }
+
+    #[test]
+    fn links_hardly_cross() {
+        let n = LINKS.len();
+        let mut count = 0;
+        for k in 0..n {
+            let (a, b) = LINKS[k];
+            count += crossings(&NODES, &LINKS[k + 1..], a, b, usize::MAX);
+        }
+        eprintln!("crossing link pairs: {count}");
+        assert!(count <= 40, "{count} crossing link pairs");
+    }
+
+    #[test]
+    fn no_link_is_drawn_across_another_node() {
+        for &(a, b) in LINKS.iter() {
+            assert_eq!(node_on_link(&NODES, a, b), None, "link {a}-{b} crosses a node");
+        }
+    }
 
     #[test]
     fn no_two_nodes_overlap() {

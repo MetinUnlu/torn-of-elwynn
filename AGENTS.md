@@ -374,6 +374,9 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     in four your class, smart loot favours missing pieces; tooltip set block; `U` card counts pieces;
     F1 **+Class Set**. Smith Argus **transmutes** two off-class pieces into a missing own piece
     (VISION 12.2). Unit-tested only.
+69. **Tree untangled** (`tree::route_through`, `tree::untangle`): no link is drawn across a node and
+    no two links cross (both unit-tested; `dump_tree_layout` is an ignored test that writes the
+    layout for offline drawing with `SURVIVORS_TREE_DUMP=<file>`).
 
 ## Known issues / not verified
 

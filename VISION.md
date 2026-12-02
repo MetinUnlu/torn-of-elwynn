@@ -840,7 +840,7 @@ Duskwood "light dims" part is not built (no lighting hook yet). Nightmare: Pack 
 adds per call, six bombs per volley, three burrows (75/50/25%). The Map Device lists each map's
 twist(s) for the chosen cycle, and the death recap names bombs, burrows and Venom with a tip.
 
-### 9.2 Gem Quality  **[designed]**
+### 9.2 Gem Quality  **[shipped]** (`gems::quality_*`, `forge.rs` Polish)
 
 **Why.** Support gems are static once socketed; PoE's quality turns a found gem into a
 long-term upgrade target.
@@ -849,6 +849,14 @@ long-term upgrade target.
 small gem-specific bonus (Empower: +0.5% damage per 1%; Faster Casting: +0.25% cast speed per 1%).
 A new crafting orb, *Gemcutter's Prism*, adds 5% quality up to 20%. Tooltips show quality and
 its bonus; the save stores it per socket.
+
+**As built.** One rule for every gem, so it reads at a glance: each 1% quality is 0.5% *more*
+damage for the linked skill (+10% at the 20% cap), only when the gem fits the skill. Drops roll
+0-4% on the first map, the ceiling rising one per tier to 10%. Instead of a new orb, Smith Argus
+**polishes** a gem in the bag (+5% for `50 + 20 x quality` gold: 50, 150, 250, 350 to reach 20%),
+another gold sink for the chapter-10 economy. A support's `Item::level` holds its quality (saved
+as is); sockets keep it in `Inventory::quality` (saved as the socket line's fifth field; old saves
+read 0). Bag and socket tooltips show "Quality 15%: 7.5% more damage to the linked skill".
 
 ### 9.3 Co-op with the Brother (future, large)  **[idea]**
 

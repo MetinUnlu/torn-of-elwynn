@@ -50,6 +50,8 @@ pub(super) enum ForgeAction {
     /// Local mod (VISION 9.4): craft bench recipe `k`, or strip the crafted affix.
     Bench(usize),
     Unbench,
+    /// Local mod (VISION 9.2): polish a support gem (+5% quality).
+    Polish,
     Close,
 }
 
@@ -109,6 +111,27 @@ pub(super) fn forge_clicks(
             run.version += 1;
         }
         ForgeAction::Close => next.set(Phase::Playing),
+        ForgeAction::Polish => {
+            let Some(i) = state.selected else { return };
+            let gold = run.gold;
+            let r = &mut *run;
+            let msg = match r.inv.bag.get_mut(i).and_then(Option::as_mut) {
+                Some(it) if matches!(it.kind, ItemKind::Support(_)) => {
+                    match super::gems::polish_cost(it.level) {
+                        Err(why) => why.to_string(),
+                        Ok(c) if c > gold => format!("Polishing costs {c} gold."),
+                        Ok(c) => {
+                            it.level = (it.level + super::gems::POLISH_STEP).min(super::gems::MAX_QUALITY);
+                            r.gold -= c;
+                            format!("{} polished to {}% quality", it.name, it.level)
+                        }
+                    }
+                }
+                _ => "Pick a support gem from your bag to polish.".to_string(),
+            };
+            run.banner = Some((msg, 3.0));
+            run.version += 1;
+        }
         ForgeAction::Bench(_) | ForgeAction::Unbench => {
             let Some(i) = state.selected else {
                 run.banner = Some(("Pick a piece of gear from your bag first.".into(), 3.0));
@@ -224,7 +247,7 @@ pub(super) fn build_forge(
     let selected = state
         .selected
         .and_then(|i| run.inv.bag.get(i).and_then(Option::as_ref).map(|it| (i, it)))
-        .filter(|(_, it)| matches!(it.kind, ItemKind::Gear(_)));
+        .filter(|(_, it)| matches!(it.kind, ItemKind::Gear(_) | ItemKind::Support(_)));
 
     commands.entity(body).despawn_related::<Children>();
     commands.entity(body).with_children(|b| {
@@ -262,7 +285,7 @@ pub(super) fn build_forge(
                 });
             panel.spawn(hud::text_bundle(
                 f,
-                "Pick gear from your bag, then pay to reshape it. Uniques are beyond the forge.",
+                "Pick gear from your bag, then pay to reshape it; pick a support gem to polish it. Uniques are beyond the forge.",
                 12.0,
                 hud::DIM_GREY,
             ));
@@ -285,7 +308,9 @@ pub(super) fn build_forge(
                     .with_children(|grid| {
                         for i in 0..items::BAG_SLOTS {
                             let item = run.inv.bag.get(i).and_then(Option::as_ref);
-                            let gear = item.filter(|it| matches!(it.kind, ItemKind::Gear(_)));
+                            let gear = item.filter(|it| {
+                                matches!(it.kind, ItemKind::Gear(_) | ItemKind::Support(_))
+                            });
                             let picked = selected.is_some_and(|(s, _)| s == i);
                             let edge = match gear {
                                 _ if picked => hud::GOLD_TONE,
@@ -327,6 +352,46 @@ pub(super) fn build_forge(
                             ));
                             return;
                         };
+                        // Local mod (VISION 9.2): a support gem on the anvil can only be polished.
+                        if let ItemKind::Support(g) = it.kind {
+                            col.spawn(hud::text_bundle(f, it.name.clone(), 16.0, g.color()));
+                            col.spawn(hud::text_bundle(f, g.summary(), 12.0, hud::DIM_GREY));
+                            col.spawn(hud::text_bundle(
+                                f,
+                                format!("Quality {}% / {}%", it.level, super::gems::MAX_QUALITY),
+                                13.0,
+                                GREEN,
+                            ));
+                            let (cost_text, ok) = match super::gems::polish_cost(it.level) {
+                                Ok(c) => (format!("{c}g"), run.gold >= c),
+                                Err(why) => (why.to_string(), false),
+                            };
+                            col.spawn((
+                                Button,
+                                ForgeAction::Polish,
+                                Node {
+                                    margin: UiRect::top(Val::Px(4.0)),
+                                    padding: UiRect::all(Val::Px(7.0)),
+                                    justify_content: JustifyContent::SpaceBetween,
+                                    column_gap: Val::Px(12.0),
+                                    border: UiRect::all(Val::Px(1.5)),
+                                    border_radius: BorderRadius::all(Val::Px(4.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(BTN_BG),
+                                BorderColor::all(if ok { FORGE_ORANGE } else { EMPTY_EDGE }),
+                            ))
+                            .with_children(|l| {
+                                l.spawn(hud::text_bundle(
+                                    f,
+                                    "Polish (+5% quality: 2.5% more damage)",
+                                    13.0,
+                                    if ok { Color::WHITE } else { hud::DIM_GREY },
+                                ));
+                                l.spawn(hud::text_bundle(f, cost_text, 12.0, if ok { hud::GOLD_TONE } else { RED }));
+                            });
+                            return;
+                        }
                         col.spawn(hud::text_bundle(f, it.name.clone(), 16.0, it.rarity.color()));
                         col.spawn(hud::text_bundle(
                             f,

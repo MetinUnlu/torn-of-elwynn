@@ -189,7 +189,9 @@ fn encode(run: &Run, stash: &super::town::Stash) -> String {
     for (i, pair) in run.inv.supports.iter().enumerate() {
         for (k, g) in pair.iter().enumerate() {
             if let Some(g) = g {
-                out.push(format!("socket\t{i}\t{k}\t{g:?}"));
+                // Local mod (VISION 9.2): the gem's quality as a fifth field.
+                let q = run.inv.quality[i][k];
+                out.push(format!("socket\t{i}\t{k}\t{g:?}\t{q}"));
             }
         }
     }
@@ -218,6 +220,7 @@ fn decode_into(text: &str, run: &mut Run, stash: &mut super::town::Stash) -> boo
     run.inv.gear = Default::default();
     run.inv.skills = Default::default();
     run.inv.supports = [[None; super::items::SUPPORT_SOCKETS]; SKILL_SLOTS];
+    run.inv.quality = [[0; super::items::SUPPORT_SOCKETS]; SKILL_SLOTS];
     run.inv.bag = vec![None; BAG_SLOTS];
     stash.slots = vec![None; super::town::STASH_SLOTS];
     for line in lines {
@@ -291,11 +294,13 @@ fn decode_into(text: &str, run: &mut Run, stash: &mut super::town::Stash) -> boo
             }
             "socket" => {
                 let f: Vec<&str> = rest.split('\t').collect();
-                if let [i, k, g] = f[..] {
+                if let [i, k, g, ..] = f[..] {
+                    let q = f.get(3).and_then(|q| q.parse::<u8>().ok()).unwrap_or(0);
                     let gem = ALL_SUPPORTS.iter().find(|x| format!("{x:?}") == g).copied();
                     if let (Ok(i), Ok(k), Some(gem)) = (i.parse::<usize>(), k.parse::<usize>(), gem) {
                         if i < SKILL_SLOTS && k < super::items::SUPPORT_SOCKETS {
                             run.inv.supports[i][k] = Some(gem);
+                            run.inv.quality[i][k] = q.min(super::gems::MAX_QUALITY);
                         }
                     }
                 }
@@ -405,6 +410,7 @@ mod tests {
         run.inv.gear[5] = Some(roll_unique(&mut rng, 9));
         run.inv.skills[0] = Some(Item::skill(data::ABILITIES[0].key, 3));
         run.inv.supports[0][1] = Some(SupportKind::Fork);
+        run.inv.quality[0][1] = 13;
         run.inv.bag = vec![None; BAG_SLOTS];
         run.inv.bag[7] = Some(Item::support(SupportKind::SpellEcho));
         let mut stash = super::super::town::Stash::default();
@@ -430,6 +436,7 @@ mod tests {
         assert_eq!(back.inv.gear[5].as_ref().unwrap().rarity, Rarity::Legendary);
         assert_eq!(back.inv.skills[0].as_ref().unwrap().level, 3);
         assert_eq!(back.inv.supports[0][1], Some(SupportKind::Fork));
+        assert_eq!(back.inv.quality[0][1], 13, "socketed quality survives a save");
         assert!(back.inv.bag[7].is_some());
         assert!(back_stash.slots[2].is_some());
         assert_eq!(back.abilities.len(), 1);

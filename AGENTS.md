@@ -346,6 +346,8 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 58. **Crafting bench** (`items::RECIPES`/`bench_*`, `forge.rs` third column, VISION 9.4): six exact
     affixes taught by each map's first clear, gold only, one per item (tier 9 = crafted), removable
     for free.
+59. **Gem quality** (`gems::quality_bonus`, VISION 9.2): supports drop with 0-10% quality (0.5% more
+    damage per 1%), polished +5% at the forge for gold up to 20%; saved per socket.
 
 ## Known issues / not verified
 

@@ -170,6 +170,8 @@ pub(super) enum TipFor {
     Merchant(usize),
     Stash(usize),
     Support(super::gems::SupportKind),
+    /// Local mod (VISION 9.2): a socketed gem (skill slot, socket), with its quality.
+    Socket(usize, usize),
     /// Local mod: a potion belt slot.
     Potion(usize),
 }
@@ -2418,13 +2420,19 @@ fn item_tip(
             l
         }
         ItemKind::Support(gem) => {
-            vec![
+            let mut l = vec![
                 TipLine::new(gem.name(), gem.color())
                     .header()
                     .right("Support Gem", Color::WHITE),
                 TipLine::new(gem.tag_requirement(), TIP_GREY),
                 TipLine::new(gem.summary(), GOLD),
-            ]
+            ];
+            // Local mod (VISION 9.2): quality, and where to raise it.
+            let q = super::gems::quality_text(it.level);
+            if !q.is_empty() {
+                l.push(TipLine::new(q, Color::srgb(0.55, 0.8, 1.0)));
+            }
+            l
         }
     };
     lines.push(TipLine::new(hint, DIM));
@@ -2761,6 +2769,22 @@ pub(super) fn icon_tooltip(
             TipLine::new(gem.summary(), GOLD),
             TipLine::new("Click socketed gem to return to backpack", DIM),
         ]),
+        TipFor::Socket(i, s) => run.inv.supports.get(i).and_then(|r| r.get(s)).copied().flatten().map(|gem| {
+            let q = run.inv.quality.get(i).and_then(|r| r.get(s)).copied().unwrap_or(0);
+            let mut l = vec![
+                TipLine::new(gem.name(), gem.color())
+                    .header()
+                    .right("Support Gem", Color::WHITE),
+                TipLine::new(gem.tag_requirement(), TIP_GREY),
+                TipLine::new(gem.summary(), GOLD),
+            ];
+            let qt = super::gems::quality_text(q);
+            if !qt.is_empty() {
+                l.push(TipLine::new(qt, Color::srgb(0.55, 0.8, 1.0)));
+            }
+            l.push(TipLine::new("Click socketed gem to return to backpack", DIM));
+            l
+        }),
         TipFor::Mobility => run.mobility().map(|m| {
             vec![
                 TipLine::new(spell_name(spells.as_deref(), m.spell, m.name), Color::WHITE).header(),

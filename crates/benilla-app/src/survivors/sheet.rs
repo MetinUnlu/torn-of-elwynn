@@ -872,7 +872,8 @@ pub(super) fn build_sheet(
                                                     BorderColor::all(s_col),
                                                 ));
                                                 if let Some(g) = tip_kind {
-                                                    sock_btn.insert(TipFor::Support(g));
+                                                    let _ = g;
+                                                    sock_btn.insert(TipFor::Socket(i, s_idx));
                                                     sock_btn.with_child((
                                                         Node {
                                                             width: Val::Px(18.0),

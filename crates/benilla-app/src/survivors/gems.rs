@@ -591,6 +591,59 @@ impl Default for SupportEffect {
     }
 }
 
+// ---- Local mod (VISION 9.2): gem quality ----
+
+/// The highest quality a support gem reaches.
+pub(super) const MAX_QUALITY: u8 = 20;
+/// Quality added by one polish at Smith Argus.
+pub(super) const POLISH_STEP: u8 = 5;
+
+/// "More" damage a support of quality `q` gives its linked skill: 0.5% per 1% quality (+10% at 20%).
+pub(super) fn quality_bonus(q: u8) -> f32 {
+    0.005 * f32::from(q.min(MAX_QUALITY))
+}
+
+/// The tooltip line for a gem's quality ("" at 0%).
+pub(super) fn quality_text(q: u8) -> String {
+    if q == 0 {
+        String::new()
+    } else {
+        format!("Quality {q}%: {:.1}% more damage to the linked skill", quality_bonus(q) * 100.0)
+    }
+}
+
+/// A dropped gem's quality: 0 to 4 on the first map, the ceiling rising one per tier to 10.
+pub(super) fn drop_quality(rng: &mut super::Rng, tier: u32) -> u8 {
+    let top = (4 + tier.saturating_sub(1)).min(10) as usize;
+    rng.index(top + 1) as u8
+}
+
+/// What one polish (+5% quality) costs on a gem of quality `q`, or why it cannot be done.
+pub(super) fn polish_cost(q: u8) -> Result<u32, &'static str> {
+    if q >= MAX_QUALITY {
+        Err("This gem is already at 20% quality.")
+    } else {
+        Ok(50 + 20 * u32::from(q))
+    }
+}
+
+/// Fold the linked gems' quality into an effect from [`supports_apply`] (gems that do not fit
+/// the skill give nothing, as in `supports_apply`).
+pub(super) fn apply_quality(
+    def: &AbilityDef,
+    linked: &[Option<SupportKind>],
+    quality: &[u8],
+    out: &mut SupportEffect,
+) {
+    for (g, q) in linked.iter().zip(quality) {
+        if let Some(g) = g {
+            if compatible(*g, def) {
+                out.damage_mult *= 1.0 + quality_bonus(*q);
+            }
+        }
+    }
+}
+
 pub(super) fn supports_apply(def: &AbilityDef, linked: &[Option<SupportKind>]) -> SupportEffect {
     let mut out = SupportEffect::default();
     for g in linked.iter().flatten().copied() {
@@ -772,6 +825,31 @@ mod tests {
             seen |= t.bit();
             assert!(t.icd() > 0.0);
         }
+    }
+
+    #[test]
+    fn quality_is_a_small_steady_upgrade() {
+        assert_eq!(quality_bonus(0), 0.0);
+        assert!((quality_bonus(20) - 0.10).abs() < 1e-6);
+        assert!((quality_bonus(99) - 0.10).abs() < 1e-6, "capped at 20%");
+        assert!(polish_cost(20).is_err());
+        assert!(polish_cost(15).unwrap() > polish_cost(0).unwrap());
+        let mut rng = super::super::Rng::default();
+        for _ in 0..200 {
+            assert!(drop_quality(&mut rng, 1) <= 4);
+            assert!(drop_quality(&mut rng, 30) <= 10);
+        }
+        let def = crate::survivors::data::CLASSES
+            .iter()
+            .flat_map(|c| c.pool.iter())
+            .map(|k| crate::survivors::data::ability(k))
+            .find(|d| compatible(SupportKind::Empower, d))
+            .expect("Empower fits some skill");
+        let linked = [Some(SupportKind::Empower), None, None];
+        let mut fx = supports_apply(def, &linked);
+        let base = fx.damage_mult;
+        apply_quality(def, &linked, &[20, 0, 0], &mut fx);
+        assert!((fx.damage_mult / base - 1.10).abs() < 1e-4);
     }
 
     #[test]

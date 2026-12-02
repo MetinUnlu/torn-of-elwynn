@@ -305,7 +305,10 @@ pub(super) fn cast_abilities(
             .get(skill_slot)
             .copied()
             .unwrap_or([None; super::items::SUPPORT_SOCKETS]);
-        let sup = super::gems::supports_apply(def, &linked);
+        let mut sup = super::gems::supports_apply(def, &linked);
+        // Local mod (VISION 9.2): the linked gems' quality.
+        let quality = run.inv.quality.get(skill_slot).copied().unwrap_or_default();
+        super::gems::apply_quality(def, &linked, &quality, &mut sup);
         // Local mod (VISION 8.1/8.2): a ready skill waits for its key (or auto-cast); a trigger
         // skill waits for its event instead.
         let key_slot = skill_slot;

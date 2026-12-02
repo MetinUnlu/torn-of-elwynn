@@ -332,6 +332,13 @@ impl Item {
         }
     }
 
+    /// Local mod (VISION 9.2): a support gem with quality `q` (percent).
+    pub(super) fn support_q(kind: super::gems::SupportKind, q: u8) -> Self {
+        let mut it = Self::support(kind);
+        it.level = q.min(super::gems::MAX_QUALITY);
+        it
+    }
+
     pub(super) fn support(kind: super::gems::SupportKind) -> Self {
         Self {
             name: kind.name().to_string(),
@@ -340,7 +347,8 @@ impl Item {
             icon: kind.icon(),
             display: 0,
             mods: Vec::new(),
-            level: 1,
+            // Local mod (VISION 9.2): a support's `level` is its quality in percent.
+            level: 0,
             item_level: 1,
             tiers: Vec::new(),
         }
@@ -375,6 +383,8 @@ pub(super) struct Inventory {
     pub gear: [Option<Item>; 6],
     pub skills: [Option<Item>; SKILL_SLOTS],
     pub supports: [[Option<super::gems::SupportKind>; SUPPORT_SOCKETS]; SKILL_SLOTS],
+    /// Local mod (VISION 9.2): each socketed gem's quality, parallel to `supports`.
+    pub quality: [[u8; SUPPORT_SOCKETS]; SKILL_SLOTS],
     pub bag: Vec<Option<Item>>,
 }
 
@@ -537,12 +547,16 @@ impl Run {
                     self.inv.bag[i] = Some(item);
                     return Err("Support gem tags do not match that skill.");
                 }
+                let q = item.level;
                 let sockets = &mut self.inv.supports[target_slot];
-                if let Some(free) = sockets.iter_mut().find(|s| s.is_none()) {
-                    *free = Some(gem);
+                let quals = &mut self.inv.quality[target_slot];
+                if let Some(k) = sockets.iter().position(Option::is_none) {
+                    sockets[k] = Some(gem);
+                    quals[k] = q;
                 } else {
                     let prev = sockets[0].replace(gem);
-                    self.inv.bag[i] = prev.map(Item::support);
+                    let pq = std::mem::replace(&mut quals[0], q);
+                    self.inv.bag[i] = prev.map(|g| Item::support_q(g, pq));
                 }
             }
         }
@@ -568,7 +582,8 @@ impl Run {
         else {
             return Err("");
         };
-        let _ = self.inv.bag_put(Item::support(g));
+        let q = std::mem::take(&mut self.inv.quality[skill_slot][sock]);
+        let _ = self.inv.bag_put(Item::support_q(g, q));
         self.version += 1;
         Ok(())
     }
@@ -606,8 +621,11 @@ impl Run {
         };
         let _ = self.inv.bag_put(item);
         if let Some(socks) = self.inv.supports.get_mut(slot).map(std::mem::take) {
-            for g in socks.into_iter().flatten() {
-                let _ = self.inv.bag_put(Item::support(g));
+            let quals = self.inv.quality.get_mut(slot).map(std::mem::take).unwrap_or_default();
+            for (g, q) in socks.into_iter().zip(quals) {
+                if let Some(g) = g {
+                    let _ = self.inv.bag_put(Item::support_q(g, q));
+                }
             }
         }
         self.sync_abilities();
@@ -1781,7 +1799,8 @@ pub(super) fn drop_items(
         if d.boss || rng.f32() < SUPPORT_CHANCE {
             let all = super::gems::ALL_SUPPORTS;
             let gem = all[rng.index(all.len())];
-            spawn_ground(&mut commands, run.guid(), d.pos + Vec3::X * 0.8, Item::support(gem));
+            let q = super::gems::drop_quality(&mut rng, run.tier);
+            spawn_ground(&mut commands, run.guid(), d.pos + Vec3::X * 0.8, Item::support_q(gem, q));
         }
         if d.boss || rng.f32() < SKILL_CHANCE {
             // Local mod: one skill drop in four comes from another class's spellbook.

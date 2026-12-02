@@ -538,6 +538,8 @@ pub(super) fn waypoint_clicks(
             run.tier = tier;
             run.map_started = run.elapsed;
             run.map_kills = run.kills;
+            // Local mod (VISION 11.1): every opened map rolls an objective.
+            super::objectives::roll(&mut run, &mut rng);
             // A corruption adds one modifier the tier does not already roll.
             run.corruption = None;
             if device.corrupt {

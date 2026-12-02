@@ -10,6 +10,7 @@ mod auto;
 mod balance;
 mod boss_bar;
 mod boss_twists;
+mod objectives;
 mod cards;
 mod combat;
 mod data;
@@ -200,6 +201,7 @@ impl Plugin for SurvivorsPlugin {
                 (
                     road_events::road_events,
                     boss_twists::boss_twists,
+                    objectives::objective_tick,
                     road_events::burning_ground,
                     road_events::tick_streak_and_shrines,
                     road_events::events_hud,
@@ -597,6 +599,16 @@ pub(super) struct Run {
     pub boss_struck: u8,
     pub venom: u8,
     pub venom_t: f32,
+    /// Local mod (VISION 11.1): the map's objective (0 none, see `objectives::OBJECTIVES`), whether
+    /// it broke, whether it was settled, champions slain, par seconds, shrines `(taken, total)`.
+    pub objective: u8,
+    pub obj_failed: bool,
+    pub obj_done: bool,
+    pub obj_count: u32,
+    pub obj_par: f32,
+    pub obj_shrines: (u32, u32),
+    /// The settled objective's banner, waiting for the boss's own banner to clear.
+    pub obj_msg: Option<String>,
 }
 
 impl Default for Run {
@@ -667,6 +679,13 @@ impl Default for Run {
             boss_struck: 0,
             venom: 0,
             venom_t: 0.0,
+            objective: 0,
+            obj_failed: false,
+            obj_done: false,
+            obj_count: 0,
+            obj_par: 0.0,
+            obj_shrines: (0, 0),
+            obj_msg: None,
             road_boss_slain: false,
         }
     }

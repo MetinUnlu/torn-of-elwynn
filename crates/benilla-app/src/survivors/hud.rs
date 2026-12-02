@@ -1499,8 +1499,10 @@ pub(super) fn refresh_hud(
                 format!(" ({})", mods.join(", "))
             };
             // Local mod (VISION ch. 10): the map's level, and the XP cut when out-levelled.
+            let objective = super::objectives::status_text(&run);
+            let objective = if objective.is_empty() { objective } else { format!("\n{objective}") };
             format!(
-                "{} T{tier}{mods}  |  {}  |  Packs: {cleared}/{total}  |  {boss_str}",
+                "{} T{tier}{mods}  |  {}  |  Packs: {cleared}/{total}  |  {boss_str}{objective}",
                 selection.stage_def().name,
                 super::balance::level_note(run.level, tier)
             )

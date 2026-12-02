@@ -354,6 +354,9 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 61. **Starter AoE and skill tomes** (`balance::starter_aoe`, `town::tome_stock`): new heroes start with
     a pack-clearing second skill on key 2; Arcanist Lyra sells up to four unowned class skills
     as tomes for gold. Neither seen in a window yet.
+62. **Champion affixes Volatile/Vampiric** (`enemies::VOLATILE`, `VAMPIRIC`): death bursts and
+    life-on-hit packs. 63. **Map objectives** (`objectives.rs`, VISION 11.1): one optional goal per
+    opened map, shown under the road header, paid in orbs and gold. Both unit-tested only.
 
 ## Known issues / not verified
 

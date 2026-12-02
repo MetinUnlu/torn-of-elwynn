@@ -901,6 +901,10 @@ pub(super) fn apply_hits(
                 volatile: if en.champion == enemies::VOLATILE { en.damage * 2.0 } else { 0.0 },
             });
             run.kills += 1;
+            // Local mod (VISION 11.1): the Champion Hunt's count.
+            if en.champion > 0 && !en.boss {
+                run.obj_count += 1;
+            }
             run.trigger_events |= super::gems::Trigger::Kill.bit();
             super::potions::on_kill(run, en.boss, en.champion > 0);
             super::road_events::on_kill(run);

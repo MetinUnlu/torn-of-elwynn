@@ -975,7 +975,7 @@ These follow from the owner's playtest notes: power came too fast, loot was nois
 nothing. Chapter 10 fixed the numbers; chapter 11 is about giving each run something to *aim at*
 beyond "clear the road".
 
-### 11.1 Map Objectives  **[designed]**
+### 11.1 Map Objectives  **[shipped, first version]** (`objectives.rs`)
 
 **Why.** A road is a straight line of groups and a boss. PoE's map objectives and Diablo's bounties
 give a run a second goal that changes *how* you play it, not only how long.
@@ -994,6 +994,17 @@ travel and in the road header under the area level):
 The objective is optional and never blocks the exit portal. Failing it is silent until the boss
 dies ("Objective failed: Untouchable"). Torment rolls two objectives. **Design guard:** rewards
 are *things* (orbs, polish, a roll), not raw XP, so they cannot undo the chapter-10 curve.
+
+**As built (first version).** Five objectives, rolled when the Map Device opens a map: Champion
+Hunt (8 champions; the count includes Volatile/Vampiric), Untouchable (no death on the map),
+Swift Clear (par = 1 min + 4 s per group, so ~6 min on Normal Elwynn), Shrine Pilgrim (every
+shrine), Teetotal (never drink). Rewards: Hunt a random orb; Untouchable an Orb of Ascension and
+half the boss's gold; Swift an Orb of Reforging and half the boss's gold; Pilgrim an Orb of
+Imbuing; Teetotal the boss's gold again. The road header's second line reads "Objective:
+Champion Hunt 3/8" (or "Swift Clear 2:10 / 6:20"), with "(failed)" as soon as it breaks. The result
+settles the moment the boss falls and is announced after the boss's banner. Not yet: showing it in
+the Map Device row before travel, and Torment's second objective. Not saved: an objective lives
+for the map session (like the road itself).
 
 ### 11.2 A Pinnacle Fight for Torment  **[designed]**
 

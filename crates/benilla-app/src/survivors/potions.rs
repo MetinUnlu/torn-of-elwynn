@@ -168,6 +168,7 @@ pub(super) fn drink(run: &mut Run, k: usize) -> bool {
     }
     run.potion_charges[k] -= cost;
     run.potion_t[k] = secs;
+    super::objectives::fail_on(run, super::objectives::TEETOTAL);
     if p.kind == PotionKind::Healing {
         // Local mod (VISION 9.1): a Healing Potion cleanses the Stranglethorn boss's Venom.
         run.venom = 0;

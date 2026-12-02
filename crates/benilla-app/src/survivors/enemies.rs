@@ -771,6 +771,7 @@ pub(super) fn spawn_enemies(
         spawner.boss_summoned = false;
         spawner.boss_calls = 0;
         run.road_seeded = true;
+        run.obj_par = super::objectives::par_secs(spawner.packs.len());
         run.road_boss_slain = false;
     }
 

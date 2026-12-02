@@ -728,7 +728,34 @@ pub(super) struct GemVendorBody;
 #[derive(Component, Clone, Copy)]
 pub(super) enum GemAction {
     Buy(super::gems::SupportKind),
+    /// Local mod (VISION ch. 10): a skill tome from the class's own spellbook.
+    Tome(&'static str),
     Close,
+}
+
+/// Local mod (VISION ch. 10): a skill tome's price on road tier `tier` (about half to two thirds
+/// of a Normal map's gold), so a build never hangs on a 1% skill drop but a tome is a decision.
+pub(super) fn tome_price(tier: u32) -> u32 {
+    200 + 40 * tier.saturating_sub(1)
+}
+
+/// Up to four class skills the hero owns nowhere (slots, bag, stash excluded on purpose: a stashed
+/// copy still counts as not carried), rotating with the tier so the shelf changes as maps clear.
+pub(super) fn tome_stock(run: &Run) -> Vec<&'static str> {
+    let owned = |key: &str| {
+        run.inv
+            .skills
+            .iter()
+            .chain(run.inv.bag.iter())
+            .flatten()
+            .any(|it| it.kind == ItemKind::Skill(data::ability(key).key))
+    };
+    let pool: Vec<&'static str> = run.class.pool.iter().copied().filter(|k| !owned(k)).collect();
+    if pool.is_empty() {
+        return pool;
+    }
+    let start = run.tier as usize % pool.len();
+    (0..pool.len().min(4)).map(|i| pool[(start + i) % pool.len()]).collect()
 }
 
 #[derive(Component, Clone, Copy)]
@@ -1578,6 +1605,7 @@ pub(super) fn gem_vendor_clicks(
     mouse: Res<ButtonInput<MouseButton>>,
     mut run: ResMut<Run>,
     mut actions: Query<(&Interaction, &GemAction, &mut BackgroundColor)>,
+    spells: Option<Res<crate::ui_action::Spells>>,
 ) {
     if *phase.get() != Phase::GemVendor || !mouse.just_pressed(MouseButton::Left) {
         return;
@@ -1612,6 +1640,25 @@ pub(super) fn gem_vendor_clicks(
                 run.banner = Some((format!("Bought {} (Open Inventory [I] to socket)", kind.name()), 3.5));
             }
         }
+        GemAction::Tome(key) => {
+            let price = tome_price(run.tier);
+            let skill = Item::skill(data::ability(key).key, 1);
+            if run.gold < price {
+                run.banner = Some((format!("Need {price} gold for that tome"), 3.0));
+            } else {
+                let name = items::item_name(&skill, spells.as_deref());
+                let msg = match run.take(skill) {
+                    items::Taken::Full => format!("No room for {name}: free a skill slot or bag space"),
+                    items::Taken::Equipped => format!("Learned {name}: it sits on your hotbar"),
+                    _ => format!("Learned {name}: it is in your bag (I)"),
+                };
+                if !msg.starts_with("No room") {
+                    run.gold -= price;
+                }
+                run.version += 1;
+                run.banner = Some((msg, 3.5));
+            }
+        }
         GemAction::Close => next.set(Phase::Playing),
     }
 }
@@ -1622,6 +1669,7 @@ pub(super) fn build_gem_vendor(
     phase: Res<State<Phase>>,
     run: Res<Run>,
     font: Option<Res<HudFont>>,
+    spells: Option<Res<crate::ui_action::Spells>>,
     mut root: Query<(&mut Visibility, &mut Node), With<GemVendorRoot>>,
     body: Query<Entity, With<GemVendorBody>>,
     mut built: Local<Option<(u32, u32)>>,
@@ -1768,6 +1816,71 @@ pub(super) fn build_gem_vendor(
                     }
                 });
 
+            // Local mod (VISION ch. 10): skill tomes from the class's own spellbook.
+            let tomes = tome_stock(&run);
+            if !tomes.is_empty() {
+                let price = tome_price(run.tier);
+                panel.spawn(hud::text_bundle(
+                    f,
+                    format!("Skill Tomes  —  {price}g each, rank 1, from your class's spellbook"),
+                    14.0,
+                    Color::srgb(0.35, 0.85, 1.0),
+                ));
+                panel
+                    .spawn(Node {
+                        width: Val::Percent(100.0),
+                        flex_wrap: FlexWrap::Wrap,
+                        column_gap: Val::Px(10.0),
+                        row_gap: Val::Px(8.0),
+                        ..default()
+                    })
+                    .with_children(|grid| {
+                        for key in tomes {
+                            let skill = Item::skill(data::ability(key).key, 1);
+                            let can_buy = run.gold >= price;
+                            grid.spawn((
+                                Button,
+                                GemAction::Tome(key),
+                                TipFor::AdminSkill(data::ability(key).key),
+                                Node {
+                                    width: Val::Px(340.0),
+                                    padding: UiRect::all(Val::Px(6.0)),
+                                    justify_content: JustifyContent::SpaceBetween,
+                                    align_items: AlignItems::Center,
+                                    column_gap: Val::Px(8.0),
+                                    border: UiRect::all(Val::Px(1.5)),
+                                    border_radius: BorderRadius::all(Val::Px(4.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(WELL),
+                                BorderColor::all(Color::srgb(0.35, 0.85, 1.0)),
+                            ))
+                            .with_children(|row| {
+                                row.spawn(Node {
+                                    align_items: AlignItems::Center,
+                                    column_gap: Val::Px(8.0),
+                                    ..default()
+                                })
+                                .with_children(|left| {
+                                    spawn_item_icon(left, &skill, 30.0);
+                                    left.spawn(hud::text_bundle(
+                                        f,
+                                        items::item_name(&skill, spells.as_deref()),
+                                        12.5,
+                                        Color::WHITE,
+                                    ));
+                                });
+                                row.spawn(hud::text_bundle(
+                                    f,
+                                    format!("{price}g"),
+                                    13.0,
+                                    if can_buy { hud::GOLD_TONE } else { Color::srgb(0.95, 0.35, 0.35) },
+                                ));
+                            });
+                        }
+                    });
+            }
+
             panel
                 .spawn(Node {
                     justify_content: JustifyContent::SpaceBetween,
@@ -1781,7 +1894,7 @@ pub(super) fn build_gem_vendor(
                         run.banner
                             .as_ref()
                             .map(|(m, _)| m.as_str())
-                            .unwrap_or("Click any gem to buy into your Backpack."),
+                            .unwrap_or("Click any gem or tome to buy it."),
                         12.0,
                         hud::GOLD_TONE,
                     ));
@@ -1861,6 +1974,18 @@ mod tests {
             let g = gamble(&mut rng, Slot::Ring, 10);
             assert_eq!(g.kind, ItemKind::Gear(Slot::Ring));
         }
+    }
+
+    #[test]
+    fn tomes_offer_unowned_class_skills_at_a_map_sized_price() {
+        let mut run = Run::default();
+        run.inv.skills[0] = Some(Item::skill(run.class.start, 1));
+        let stock = tome_stock(&run);
+        assert!(!stock.is_empty() && stock.len() <= 4);
+        assert!(!stock.contains(&run.class.start), "never sells what the hero has");
+        assert!(stock.iter().all(|k| run.class.pool.contains(k)));
+        assert_eq!(tome_price(1), 200);
+        assert!(tome_price(6) > tome_price(1));
     }
 
     #[test]

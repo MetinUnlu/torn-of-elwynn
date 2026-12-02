@@ -351,6 +351,9 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 60. **Death XP and auto-salvage** (`balance::death_xp_loss`, `items::auto_salvage`): respawning costs
     5-25% of the level's XP by cycle (never a level); spare gear the loot filter hides is salvaged
     into gold on pickup instead of filling the bag.
+61. **Starter AoE and skill tomes** (`balance::starter_aoe`, `town::tome_stock`): new heroes start with
+    a pack-clearing second skill on key 2; Arcanist Lyra sells up to four unowned class skills
+    as tomes for gold. Neither seen in a window yet.
 
 ## Known issues / not verified
 

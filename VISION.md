@@ -953,3 +953,11 @@ skill (Frostbolt, Smite, Arcane Shot...) against groups of 2-4 while skills drop
 pool on key 2: Thunder Clap, Consecration, Multi-Shot, Blade Flurry, Holy Nova, Chain Lightning,
 Arcane Explosion, Rain of Fire, Hurricane. Rank 1, no supports: it clears a white group, it does
 not trivialise a champion. Existing saves keep their skills.
+
+**Skill tomes at Arcanist Lyra** (`town::tome_stock`, `tome_price`). With skills at a 1% drop, a
+build idea could wait whole maps for its skill. Lyra's screen now has a second shelf: up to four
+skills from the hero's own class spellbook that are not slotted or in the bag, rotating with the
+tier, rank 1, `200 + 40 x (tier - 1)` gold (about two thirds of a Normal Elwynn clear). A tome
+goes straight to a free skill slot, else the bag; a full hero is told and not charged. Drops
+still matter: they are the only source of off-class skills, duplicates study ranks, and a found
+skill saves a tome's gold.

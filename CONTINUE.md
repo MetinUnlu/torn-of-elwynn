@@ -59,6 +59,36 @@ Leveling, drops and gold were far too generous after the density change. VISION 
 right for a new hero (fewer monsters, 3-4 hits each, ~level 6 by the boss, a handful of items,
 a few hundred gold)?
 
+## Second round after the playtest (2026-12-02 evening, all in the exe, 74 tests pass)
+
+None of this has been seen in a game window. A playtest checklist, quickest first (a **New
+character** from the pause menu shows the new start; old saves keep their skills, level and gold):
+
+1. **New hero start**: two skills on keys 1 and 2 (the class's single-target skill plus a
+   pack-clearer: Mage Arcane Explosion, Hunter Multi-Shot, Warlock Rain of Fire...).
+2. **Road header**: "Area lv 2" in Elwynn; at level 6+ it should add "(XP -25%)" and worse.
+3. **Auto-salvage**: walk over a white or green piece for a slot you already wear: a banner
+   "Salvaged ...: +N gold" and no bag slot used. `L` to "Show all" picks everything up again.
+4. **Elwynn boss (Pack Leader)**: two champion adds at 75% and again at 40% life.
+5. **Westfall boss (Explosives)**: red circles around you every ~9 s that burst after 2.5 s.
+6. **Duskwood boss (Night Terror)**: "mends in the dark" banner every 15 s; hitting it breaks the
+   heal ("mending is broken!").
+7. **Stranglethorn boss (Venom)**: its blows stack "Venom xN" on the HUD; Shift+1 (Healing Potion)
+   clears it.
+8. **Fire Plume boss (Eruption)**: wider fire pools that linger 10 s.
+9. **Silithus boss (Burrow)**: vanishes at 66% and 33%, a circle under you, it bursts up 2 s later.
+10. **Forge, third column (Crafting Bench)**: recipes unlock per map's first clear; one crafted affix
+    per item ("crafted prefix" in the tooltip), free to remove. Forge prices are about a third of
+    before.
+11. **Gem quality**: dropped supports show "Quality N%"; select one at the forge and Polish it
+    (+5%, up to 20%). Socket tooltips show quality too.
+12. **Arcanist Lyra**: a "Skill Tomes" shelf under the support gems (four unowned class skills).
+13. **Death**: respawning now also costs 5% of the level's XP in Normal (more in later cycles).
+
+What to watch for: the forge window is now 1010 px wide (three columns); check it fits your
+screen. The Burrow hides the boss with `Visibility::Hidden`; if the boss model still shows, it
+needs a different hiding trick.
+
 ## Still to do (designed, not built)
 
 - **Save the loot filter mode and the return point** across sessions.

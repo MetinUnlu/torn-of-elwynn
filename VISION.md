@@ -946,3 +946,10 @@ already wears, turns into its sell value in gold on pickup ("Salvaged Worn Boots
 and green under Normal, outlevelled Rares too under Strict. A T1 affix is never salvaged, an empty
 slot still equips the piece, and "Show all" (L) picks up everything as before. The bag now holds
 what is worth a look.
+
+**Two starter skills** (`balance::starter_aoe`). A fresh hero used to own one single-target
+skill (Frostbolt, Smite, Arcane Shot...) against groups of 2-4 while skills drop at 1%: the owner's
+"skills just do one single shot". Every class now also starts with a pack-clearer from its own
+pool on key 2: Thunder Clap, Consecration, Multi-Shot, Blade Flurry, Holy Nova, Chain Lightning,
+Arcane Explosion, Rain of Fire, Hurricane. Rank 1, no supports: it clears a white group, it does
+not trivialise a champion. Existing saves keep their skills.

@@ -31,6 +31,24 @@ pub(super) fn level_note(hero: u32, tier: u32) -> String {
     }
 }
 
+/// Local mod (VISION ch. 10): the pack-clearing skill a class starts with beside its first
+/// single-target one, so a fresh hero is not plinking a group of four one shot at a time while
+/// waiting on a 1% skill drop. Always from the class's own pool.
+pub(super) fn starter_aoe(start: &str) -> Option<&'static str> {
+    Some(match start {
+        "cleave" => "thunder_clap",
+        "hammer_of_wrath" => "consecration",
+        "arcane_shot" => "multi_shot",
+        "sinister_strike" => "blade_flurry",
+        "smite" => "holy_nova",
+        "lightning_bolt" => "chain_lightning",
+        "frostbolt" => "arcane_explosion",
+        "shadow_bolt" => "rain_of_fire",
+        "wrath" => "hurricane",
+        _ => return None,
+    })
+}
+
 /// Gold grows 10% per tier so prices and income keep their proportion.
 pub(super) fn gold_tier(tier: u32) -> f32 {
     1.10f32.powi(tier.saturating_sub(1) as i32)
@@ -126,6 +144,15 @@ mod tests {
         let full = data::xp_to_next(10);
         assert!((death_xp_loss(full * 0.9, 10, 1) - full * 0.05).abs() < 1e-3);
         assert!((death_xp_loss(3.0, 10, 13) - 3.0).abs() < 1e-6, "only what was banked");
+    }
+
+    #[test]
+    fn every_class_starts_with_a_pack_clearer_from_its_pool() {
+        for c in data::CLASSES.iter() {
+            let aoe = starter_aoe(c.start).unwrap_or_else(|| panic!("{} has no starter AoE", c.name));
+            assert_ne!(aoe, c.start);
+            assert!(c.pool.contains(&aoe), "{}: {aoe} is not in its pool", c.name);
+        }
     }
 
     #[test]

@@ -1007,6 +1007,10 @@ pub(super) fn start_run(run: &mut Run, selection: &mut Selection) -> bool {
     };
     // Local mod: the class's first skill sits in the first skill slot; the rest drop.
     run.inv.skills[0] = Some(super::items::Item::skill(class.start, 1));
+    // Local mod (VISION ch. 10): and a pack-clearer on key 2.
+    if let Some(aoe) = super::balance::starter_aoe(class.start) {
+        run.inv.skills[1] = Some(super::items::Item::skill(aoe, 1));
+    }
     run.sync_abilities();
     run.hp = run.stats().max_hp;
     run.banner = Some((

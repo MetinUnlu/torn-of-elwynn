@@ -47,6 +47,17 @@ pub(super) fn boss_gold(tier: u32) -> u32 {
     40 + 25 * tier.max(1)
 }
 
+/// Local mod (VISION ch. 10): the share of a level's XP a death costs, by cycle: 5% in
+/// Normal, 10% in Nightmare, 15% in Hell, capped at 25% in Torment (PoE's death penalty).
+pub(super) fn death_xp_share(tier: u32) -> f32 {
+    (0.05 * (super::boss_twists::cycle_of(tier) + 1) as f32).min(0.25)
+}
+
+/// XP a death takes from a hero at `level` holding `xp` towards the next one: never a level.
+pub(super) fn death_xp_loss(xp: f32, level: u32, tier: u32) -> f32 {
+    (super::data::xp_to_next(level) * death_xp_share(tier)).min(xp.max(0.0))
+}
+
 /// The chance a normal kill drops gold.
 pub(super) const GOLD_CHANCE: f32 = 0.30;
 
@@ -103,6 +114,18 @@ mod tests {
         assert_eq!(level_note(1, 1), "Area lv 2");
         assert_eq!(level_note(7, 1), "Area lv 2 (XP -50%)");
         assert_eq!(level_note(30, 1), "Area lv 2 (XP -95%)");
+    }
+
+    #[test]
+    fn death_costs_progress_but_never_a_level() {
+        assert!((death_xp_share(1) - 0.05).abs() < 1e-6);
+        assert!((death_xp_share(7) - 0.10).abs() < 1e-6);
+        assert!((death_xp_share(13) - 0.15).abs() < 1e-6);
+        assert!((death_xp_share(60) - 0.25).abs() < 1e-6);
+        assert_eq!(death_xp_loss(0.0, 10, 1), 0.0);
+        let full = data::xp_to_next(10);
+        assert!((death_xp_loss(full * 0.9, 10, 1) - full * 0.05).abs() < 1e-3);
+        assert!((death_xp_loss(3.0, 10, 13) - 3.0).abs() < 1e-6, "only what was banked");
     }
 
     #[test]

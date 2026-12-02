@@ -932,3 +932,17 @@ Frostbolt and grew with the hero's level instead of the map's.
 A unit-test model (`balance.rs`) walks one planned Elwynn tier-1 road with these rates and checks
 the targets above (monster count, levels, drops, gold), so later tweaks cannot silently break
 the curve. Everything here is a starting point to tune by playing.
+
+### 10.x Follow-ups to the economy pass  **[shipped]**
+
+**Death costs progress, not just gold** (`balance::death_xp_loss`). PoE's rule, gentler: respawning
+takes 5% of the current level's XP in Normal, 10% in Nightmare, 15% in Hell, up to 25% in Torment,
+and never more than the XP banked towards the next level (no de-levelling). The respawn button and
+banner say what was lost. A death in Hell now hurts, so the boss telegraphs matter.
+
+**Auto-salvage** (`items::auto_salvage`). Drops were already cut, but every white still walked
+into the bag (pickup is by magnet). Now gear that the active loot filter hides, for a slot the hero
+already wears, turns into its sell value in gold on pickup ("Salvaged Worn Boots: +4 gold"): white
+and green under Normal, outlevelled Rares too under Strict. A T1 affix is never salvaged, an empty
+slot still equips the piece, and "Show all" (L) picks up everything as before. The bag now holds
+what is worth a look.

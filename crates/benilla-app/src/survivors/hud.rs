@@ -903,7 +903,7 @@ pub(super) fn setup_hud(
                 },
             ))
             .with_children(|b| {
-                b.spawn(text(f, "Respawn in Town (-10% gold)", 21.0, Color::srgb(0.3, 1.0, 0.45)));
+                b.spawn(text(f, "Respawn in Town (-10% gold, some XP)", 21.0, Color::srgb(0.3, 1.0, 0.45)));
             });
             root.spawn((
                 edged_button(UiAction::MainMenu, BUTTON, GOLD),
@@ -1180,6 +1180,9 @@ pub(super) fn buttons(
                         next.set(Phase::Menu);
                     }
                     (UiAction::RespawnTown, Phase::GameOver) => {
+                        // Local mod (VISION ch. 10): a death also costs XP towards the next level.
+                        let xp_lost = super::balance::death_xp_loss(run.xp, run.level, run.tier);
+                        run.xp -= xp_lost;
                         if let Ok((mut tf, mut hm, mut store)) = hero_q.single_mut() {
                             super::units::revive_unit(&mut store);
                             super::town::recall_to_town(
@@ -1191,7 +1194,10 @@ pub(super) fn buttons(
                         run.gold -= lost;
                         run.version += 1;
                         run.banner = Some((
-                            format!("You died and dropped {lost} gold. Gear and stash are safe."),
+                            format!(
+                                "You died: -{lost} gold, -{:.0} XP. Gear and stash are safe.",
+                                xp_lost
+                            ),
                             4.0,
                         ));
                         next.set(Phase::Playing);

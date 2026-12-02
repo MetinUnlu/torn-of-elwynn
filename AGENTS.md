@@ -348,6 +348,9 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     for free.
 59. **Gem quality** (`gems::quality_bonus`, VISION 9.2): supports drop with 0-10% quality (0.5% more
     damage per 1%), polished +5% at the forge for gold up to 20%; saved per socket.
+60. **Death XP and auto-salvage** (`balance::death_xp_loss`, `items::auto_salvage`): respawning costs
+    5-25% of the level's XP by cycle (never a level); spare gear the loot filter hides is salvaged
+    into gold on pickup instead of filling the bag.
 
 ## Known issues / not verified
 

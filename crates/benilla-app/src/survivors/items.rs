@@ -1872,6 +1872,17 @@ pub(super) fn collect_items(
         if dist < 0.9 {
             let item = g.item.clone();
             let name = item_name(&item, spells.as_deref());
+            let worn = match item.kind {
+                ItemKind::Gear(slot) => run.inv.gear[slot.index()].is_some(),
+                _ => false,
+            };
+            if auto_salvage(&item, worn, run.level, run.loot_filter) {
+                let v = item.value();
+                run.gold += v;
+                run.banner = Some((format!("Salvaged {name}: +{v} gold (L: loot filter)"), 1.6));
+                commands.entity(e).despawn();
+                continue;
+            }
             let msg = match run.take(item) {
                 Taken::Equipped => format!("Equipped {name}"),
                 Taken::Ranked(r) => format!("{name} reaches rank {r}!"),
@@ -1944,7 +1955,22 @@ pub(super) enum LabelClass {
 }
 
 /// The loot filter modes, cycled with `L`.
-pub(super) const FILTER_NAMES: [&str; 3] = ["Normal (hide white and green)", "Show all", "Strict (also hide outlevelled Rares)"];
+pub(super) const FILTER_NAMES: [&str; 3] = [
+    "Normal (hide and auto-salvage white and green)",
+    "Show all (pick up everything)",
+    "Strict (also hide and salvage outlevelled Rares)",
+];
+
+/// Local mod (VISION ch. 10): whether a picked-up item turns into its sell value in gold instead
+/// of a bag slot: gear for a slot the hero already wears that the active filter hides (white and
+/// green, and under Strict outlevelled Rares). A T1 affix is never salvaged; "Show all" keeps all.
+pub(super) fn auto_salvage(it: &Item, slot_worn: bool, hero_level: u32, filter: u8) -> bool {
+    if filter == 1 || !slot_worn || !matches!(it.kind, ItemKind::Gear(_)) {
+        return false;
+    }
+    let (_, _, class) = label_for(it, None, hero_level);
+    !label_shown(class, filter, false)
+}
 
 /// Whether a label of `class` shows under filter `mode`, with Alt held or not.
 pub(super) fn label_shown(class: LabelClass, mode: u8, alt: bool) -> bool {
@@ -2196,5 +2222,26 @@ mod sort_tests {
         assert_eq!(run.inv.bag[0].as_ref().unwrap().rarity, Rarity::Epic);
         assert!(matches!(run.inv.bag[2].as_ref().unwrap().kind, ItemKind::Support(_)));
         assert!(run.inv.bag[3..].iter().all(Option::is_none));
+    }
+}
+
+#[cfg(test)]
+mod salvage_tests {
+    use super::*;
+
+    #[test]
+    fn the_filter_salvages_hidden_spares_only() {
+        let mut rng = Rng::default();
+        let mut white = roll_gear_for_level(&mut rng, 5, Slot::Feet, 0, Rarity::Common);
+        white.tiers.iter_mut().filter(|t| **t == 1).for_each(|t| *t = 2);
+        assert!(auto_salvage(&white, true, 5, 0), "a spare white is salvaged");
+        assert!(!auto_salvage(&white, false, 5, 0), "an empty slot gets it equipped");
+        assert!(!auto_salvage(&white, true, 5, 1), "Show all keeps everything");
+        let mut rare = roll_gear_for_level(&mut rng, 3, Slot::Head, 0, Rarity::Rare);
+        rare.tiers.iter_mut().filter(|t| **t == 1).for_each(|t| *t = 2);
+        assert!(!auto_salvage(&rare, true, 20, 0), "Normal keeps Rares");
+        assert!(auto_salvage(&rare, true, 20, 2), "Strict salvages an outlevelled Rare");
+        let skill = Item::skill("fireball", 1);
+        assert!(!auto_salvage(&skill, true, 5, 2));
     }
 }

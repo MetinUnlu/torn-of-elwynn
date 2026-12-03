@@ -154,6 +154,9 @@ pub(super) struct DeviceState {
     pub cycle: usize,
     /// Corrupt the next map picked: one more random modifier for more magic find.
     pub corrupt: bool,
+    /// Local mod (VISION 13.10): the map whose card shows (hovered last), or the Pinnacle's
+    /// ([`PINNACLE_FOCUS`]).
+    pub focus: Option<usize>,
 }
 
 pub(super) fn setup_waypoints(mut commands: Commands) {
@@ -207,7 +210,8 @@ pub(super) fn build_waypoints(
     font: Option<Res<HudFont>>,
     mut root: Query<(&mut Visibility, &mut Node), With<WaypointRoot>>,
     body: Query<Entity, With<WaypointBody>>,
-    mut built: Local<Option<(u32, usize, bool)>>,
+    mut built: Local<Option<(u32, usize, bool, Option<usize>, u32)>>,
+    coll: Res<super::collection::Collection>,
 ) {
     let on = *phase.get() == Phase::Waypoint;
     if let Ok((mut v, mut node)) = root.single_mut() {
@@ -227,11 +231,21 @@ pub(super) fn build_waypoints(
         // Next time it opens on the cycle the hero is working through.
         if built.is_some() {
             device.cycle = top_cycle(&run);
+            device.focus = None;
         }
         *built = None;
         return;
     }
-    let stamp = (run.version + u32::from(device.corrupt) * 1_000_000, device.cycle, zones.0.is_some());
+    if device.focus.is_none() {
+        device.focus = default_focus(&run, device.cycle, zones.0.as_ref());
+    }
+    let stamp = (
+        run.version + u32::from(device.corrupt) * 1_000_000,
+        device.cycle,
+        zones.0.is_some(),
+        device.focus,
+        coll.version,
+    );
     if *built == Some(stamp) {
         return;
     }
@@ -246,7 +260,7 @@ pub(super) fn build_waypoints(
     commands.entity(body).with_children(|b| {
         b.spawn((
             Node {
-                width: Val::Px(660.0),
+                width: Val::Px(820.0),
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(7.0),
                 padding: UiRect::all(Val::Px(18.0)),
@@ -258,7 +272,23 @@ pub(super) fn build_waypoints(
             BorderColor::all(ARCANE),
         ))
         .with_children(|panel| {
-            panel.spawn(hud::text_bundle(f, "Map Device", 22.0, ARCANE));
+            // Local mod (VISION 13.10): the title with the atlas summary beside it.
+            panel
+                .spawn(Node {
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::FlexEnd,
+                    ..default()
+                })
+                .with_children(|h| {
+                    h.spawn(hud::text_bundle(f, "Map Device", 22.0, ARCANE));
+                    let n = total_stars(&run);
+                    h.spawn(hud::text_bundle(
+                        f,
+                        format!("Atlas: {n} stars  ·  +{n} passive points  ·  +{n}% magic find"),
+                        11.5,
+                        ARCANE,
+                    ));
+                });
             panel.spawn(hud::text_bundle(
                 f,
                 "Pick a map. Clear it to open the next; clear all six to open the next cycle.",
@@ -314,109 +344,405 @@ pub(super) fn build_waypoints(
                         });
                     }
                 });
-            let loadable = zones.0.as_ref();
-            for k in 0..ATLAS_PATH.len() {
-                let Some(i) = zone_of(k) else { continue };
-                if loadable.is_some_and(|l| !l.contains(&i)) {
-                    continue;
-                }
-                let tier = map_tier(k, cycle);
-                let cleared = best_tier(&run, i) >= tier;
-                let status = if cleared {
-                    "cleared".to_string()
-                } else if map_open(&run, k, cycle) {
-                    "open".to_string()
-                } else {
-                    format!("locked: clear Tier {} first", tier - 1)
-                };
-                let mods: Vec<&str> = super::enemies::tier_mods(tier)
-                    .into_iter()
-                    .map(|m| super::enemies::TIER_MODS[m].0)
-                    .collect();
-                let mods = if mods.is_empty() { "no modifiers".to_string() } else { mods.join(", ") };
-                let sub = format!(
-                    "Tier {tier} ({mods})  -  area level {}  -  item level +{}  -  stars {}/3  -  {status}",
-                    super::balance::area_level(tier),
-                    2 * (tier - 1),
-                    stars(&run, i)
-                );
-                let title = format!("{}. {}", k + 1, data::MAPS[i].name);
-                // Local mod (VISION 8.22): what this map's boss is known to carry.
-                let sig: Vec<&str> = super::items::BOSS_UNIQUES
-                    .get(k)
-                    .map(|l| l.iter().map(|n| n.split(',').next().unwrap_or(n)).collect())
-                    .unwrap_or_default();
-                // Local mod (VISION 9.1): the boss's signature twist(s) on this cycle.
-                let twist: Vec<String> = super::boss_twists::twists(k, cycle)
-                    .into_iter()
-                    .map(|t| {
-                        let (n, d) = super::boss_twists::TWISTS[t];
-                        format!("{n} ({d})")
+            // Local mod (VISION 13.10): the list to scan on the left, the card to read on the right.
+            panel
+                .spawn(Node {
+                    column_gap: Val::Px(16.0),
+                    align_items: AlignItems::Stretch,
+                    ..default()
+                })
+                .with_children(|cols| {
+                    cols.spawn(Node {
+                        width: Val::Px(270.0),
+                        flex_shrink: 0.0,
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(5.0),
+                        ..default()
                     })
-                    .collect();
-                // Local mod (VISION 11.1): the objective this map offers on this visit.
-                let o = super::objectives::preview(k, cycle, run.town_visits);
-                let (oname, odo) = super::objectives::OBJECTIVES[usize::from(o) - 1];
-                // Torment adds a second, different objective.
-                let o2 = super::objectives::preview_second(k, cycle, run.town_visits);
-                let second = match super::objectives::OBJECTIVES.get(usize::from(o2).wrapping_sub(1)) {
-                    Some((n2, d2)) => format!("\nSecond objective: {n2} ({d2}) for {}", super::objectives::reward_text(o2)),
-                    None => String::new(),
-                };
-                let sub = format!(
-                    "{sub}\nBoss: {}\nBoss treasure: {}\nObjective: {oname} ({odo}) for {}{second}",
-                    twist.join(" + "),
-                    sig.join(", "),
-                    super::objectives::reward_text(o)
-                );
-                if map_open(&run, k, cycle) {
-                    row(panel, f, WaypointAction::Map(k), &title, &sub, if cleared { GREEN } else { GOLD }, false);
-                } else {
-                    row(panel, f, WaypointAction::Locked(k), &title, &sub, RED, true);
-                }
-            }
-            // Local mod (VISION 11.2): the Pinnacle row.
-            row(
-                panel,
-                f,
-                WaypointAction::Pinnacle,
-                &format!("Pinnacle: the Twisted Champion  (keys: {})", run.pinnacle_keys),
-                &format!(
-                    "Gurubashi Arena, Tier {}, no packs: one boss that runs all six boss twists in turn. Drops two signature uniques; the first is from the map whose twist you beat fastest. Keys drop from Silithus in Hell or later.{}",
-                    super::boss_twists::PINNACLE_TIER,
-                    if run.pinnacle_wins > 0 { format!(" Won {} times.", run.pinnacle_wins) } else { String::new() }
-                ),
-                if run.pinnacle_keys > 0 { GOLD } else { DIM },
-                run.pinnacle_keys == 0,
-            );
-            row(
-                panel,
-                f,
-                WaypointAction::Corrupt,
-                if device.corrupt {
-                    "[x] Corrupt the next map"
-                } else {
-                    "[ ] Corrupt the next map"
-                },
-                &format!(
-                    "One more random modifier, +{:.0}% magic find. Click to toggle.",
-                    super::enemies::CORRUPTION_MF * 100.0
-                ),
-                if device.corrupt { RED } else { DIM },
-                !device.corrupt,
-            );
-            panel.spawn(hud::text_bundle(
-                f,
-                format!(
-                    "Atlas: {} stars (one per map per cycle). Each star: +1 passive point, +1% magic find.",
-                    total_stars(&run)
-                ),
-                11.5,
-                ARCANE,
-            ));
+                    .with_children(|list| {
+                        let loadable = zones.0.as_ref();
+                        for k in 0..ATLAS_PATH.len() {
+                            let Some(i) = zone_of(k) else { continue };
+                            if loadable.is_some_and(|l| !l.contains(&i)) {
+                                continue;
+                            }
+                            map_row(list, f, &run, k, cycle, device.focus == Some(k));
+                        }
+                        // The Pinnacle (VISION 11.2) and the corruption toggle (VISION 8.19).
+                        row(
+                            list,
+                            f,
+                            WaypointAction::Pinnacle,
+                            &format!("Pinnacle  (keys: {})", run.pinnacle_keys),
+                            &format!("Tier {}  ·  the Twisted Champion", super::boss_twists::PINNACLE_TIER),
+                            if run.pinnacle_keys > 0 { GOLD } else { DIM },
+                            run.pinnacle_keys == 0,
+                        );
+                        row(
+                            list,
+                            f,
+                            WaypointAction::Corrupt,
+                            if device.corrupt {
+                                "[x] Corrupt the next map"
+                            } else {
+                                "[ ] Corrupt the next map"
+                            },
+                            &format!(
+                                "+1 modifier, +{:.0}% magic find",
+                                super::enemies::CORRUPTION_MF * 100.0
+                            ),
+                            if device.corrupt { RED } else { DIM },
+                            !device.corrupt,
+                        );
+                    });
+                    cols.spawn((
+                        Node {
+                            flex_grow: 1.0,
+                            flex_direction: FlexDirection::Column,
+                            row_gap: Val::Px(6.0),
+                            min_height: Val::Px(430.0),
+                            padding: UiRect::all(Val::Px(14.0)),
+                            border: UiRect::all(Val::Px(1.0)),
+                            border_radius: BorderRadius::all(Val::Px(6.0)),
+                            ..default()
+                        },
+                        BackgroundColor(CARD),
+                        BorderColor::all(EDGE),
+                    ))
+                    .with_children(|card| match device.focus {
+                        Some(PINNACLE_FOCUS) => pinnacle_card(card, f, &run),
+                        Some(k) => map_card(card, f, &run, &coll, &device, k),
+                        None => {}
+                    });
+                });
             row(panel, f, WaypointAction::Close, "Close", "Esc or E", DIM, true);
         });
     });
+}
+
+/// Local mod (VISION 13.10): the focus that stands for the Pinnacle's card.
+pub(super) const PINNACLE_FOCUS: usize = ATLAS_PATH.len();
+const CARD: Color = Color::srgba(0.03, 0.02, 0.015, 0.6);
+const EDGE: Color = Color::srgb(0.45, 0.36, 0.20);
+const LEGEND: Color = Color::srgb(1.0, 0.502, 0.0);
+const PALE_GOLD: Color = Color::srgb(0.95, 0.85, 0.55);
+
+/// The map the device should show first: the first open map not yet cleared in `cycle`, else the
+/// last open one.
+pub(super) fn default_focus(run: &Run, cycle: usize, loadable: Option<&Vec<usize>>) -> Option<usize> {
+    let ks: Vec<usize> = (0..ATLAS_PATH.len())
+        .filter(|&k| zone_of(k).is_some_and(|i| loadable.is_none_or(|l| l.contains(&i))))
+        .collect();
+    ks.iter()
+        .copied()
+        .find(|&k| {
+            map_open(run, k, cycle) && zone_of(k).is_some_and(|i| best_tier(run, i) < map_tier(k, cycle))
+        })
+        .or_else(|| ks.iter().copied().filter(|&k| map_open(run, k, cycle)).last())
+        .or_else(|| ks.first().copied())
+}
+
+/// A map's state in `cycle`: the word for the list, the sentence for the card, and the colour.
+fn map_state(run: &Run, k: usize, cycle: usize) -> (&'static str, String, Color) {
+    let Some(i) = zone_of(k) else {
+        return ("", String::new(), DIM);
+    };
+    let tier = map_tier(k, cycle);
+    if best_tier(run, i) >= tier {
+        ("Cleared", "Cleared".into(), GREEN)
+    } else if map_open(run, k, cycle) {
+        ("Open", "Open: the next map to clear".into(), GOLD)
+    } else {
+        ("Locked", format!("Locked: clear Tier {} first", tier - 1), RED)
+    }
+}
+
+/// One compact row of the list: name and tier on the left, star pips and the state on the right.
+fn map_row(list: &mut ChildSpawnerCommands, f: &Handle<Font>, run: &Run, k: usize, cycle: usize, focused: bool) {
+    let Some(i) = zone_of(k) else { return };
+    let open = map_open(run, k, cycle);
+    let (word, _, color) = map_state(run, k, cycle);
+    let earned = stars(run, i);
+    list.spawn((
+        Button,
+        if open { WaypointAction::Map(k) } else { WaypointAction::Locked(k) },
+        Node {
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
+            border: UiRect::all(Val::Px(1.0)),
+            border_radius: BorderRadius::all(Val::Px(4.0)),
+            ..default()
+        },
+        BackgroundColor(if open { ROW } else { ROW_HERE }),
+        BorderColor::all(if focused { GOLD } else { EDGE }),
+    ))
+    .with_children(|r| {
+        r.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(1.0),
+            ..default()
+        })
+        .with_children(|c| {
+            let name_col = if open { Color::WHITE } else { DIM };
+            c.spawn(hud::text_bundle(f, format!("{}. {}", k + 1, data::MAPS[i].name), 14.5, name_col));
+            c.spawn(hud::text_bundle(
+                f,
+                format!("Tier {}  ·  {}", map_tier(k, cycle), cycle_name(cycle)),
+                11.0,
+                DIM,
+            ));
+        });
+        r.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::FlexEnd,
+            row_gap: Val::Px(3.0),
+            ..default()
+        })
+        .with_children(|c| {
+            c.spawn(Node {
+                column_gap: Val::Px(3.0),
+                ..default()
+            })
+            .with_children(|p| {
+                for s in 0..CYCLES.len() as u32 {
+                    let on = s < earned;
+                    p.spawn((
+                        Node {
+                            width: Val::Px(8.0),
+                            height: Val::Px(8.0),
+                            border: UiRect::all(Val::Px(1.0)),
+                            border_radius: BorderRadius::all(Val::Px(4.0)),
+                            ..default()
+                        },
+                        BackgroundColor(if on { GOLD } else { Color::srgba(0.0, 0.0, 0.0, 0.3) }),
+                        BorderColor::all(if on { GOLD } else { EDGE }),
+                    ));
+                }
+            });
+            c.spawn(hud::text_bundle(f, word, 11.0, color));
+        });
+    });
+}
+
+fn heading(card: &mut ChildSpawnerCommands, f: &Handle<Font>, s: &str) {
+    card.spawn((
+        Node {
+            margin: UiRect::top(Val::Px(4.0)),
+            ..default()
+        },
+        hud::text_bundle(f, s.to_string(), 10.5, ARCANE),
+    ));
+}
+
+fn chip(row: &mut ChildSpawnerCommands, f: &Handle<Font>, s: &str, color: Color) {
+    row.spawn((
+        Node {
+            padding: UiRect::axes(Val::Px(8.0), Val::Px(2.0)),
+            border: UiRect::all(Val::Px(1.0)),
+            border_radius: BorderRadius::all(Val::Px(9.0)),
+            ..default()
+        },
+        BackgroundColor(color.with_alpha(0.14)),
+        BorderColor::all(color.with_alpha(0.8)),
+    ))
+    .with_children(|c| {
+        c.spawn(hud::text_bundle(f, s.to_string(), 11.5, color));
+    });
+}
+
+fn fact(row: &mut ChildSpawnerCommands, f: &Handle<Font>, caption: &str, value: String) {
+    row.spawn((
+        Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            min_width: Val::Px(96.0),
+            padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
+            border: UiRect::all(Val::Px(1.0)),
+            border_radius: BorderRadius::all(Val::Px(4.0)),
+            ..default()
+        },
+        BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.04)),
+        BorderColor::all(EDGE),
+    ))
+    .with_children(|c| {
+        c.spawn(hud::text_bundle(f, caption.to_string(), 10.0, DIM));
+        c.spawn(hud::text_bundle(f, value, 18.0, Color::WHITE));
+    });
+}
+
+/// The detail card for map `k` in the device's cycle.
+fn map_card(
+    card: &mut ChildSpawnerCommands,
+    f: &Handle<Font>,
+    run: &Run,
+    coll: &super::collection::Collection,
+    device: &DeviceState,
+    k: usize,
+) {
+    let Some(i) = zone_of(k) else { return };
+    let cycle = device.cycle;
+    let tier = map_tier(k, cycle);
+    let open = map_open(run, k, cycle);
+    let (_, state, scol) = map_state(run, k, cycle);
+    card.spawn(hud::text_bundle(f, data::MAPS[i].name, 24.0, if open { GOLD } else { DIM }));
+    card.spawn(hud::text_bundle(
+        f,
+        format!("Map {} of {}  ·  {}  ·  Tier {tier}", k + 1, ATLAS_PATH.len(), cycle_name(cycle)),
+        13.0,
+        Color::srgb(0.9, 0.88, 0.84),
+    ));
+    card.spawn(hud::text_bundle(f, state, 12.5, scol));
+    // Modifier chips.
+    card.spawn(Node {
+        column_gap: Val::Px(5.0),
+        row_gap: Val::Px(5.0),
+        flex_wrap: FlexWrap::Wrap,
+        margin: UiRect::vertical(Val::Px(3.0)),
+        ..default()
+    })
+    .with_children(|chips| {
+        let mods = super::enemies::tier_mods(tier);
+        if mods.is_empty() {
+            chip(chips, f, "No modifiers", DIM);
+        }
+        for m in mods {
+            chip(chips, f, super::enemies::TIER_MODS[m].0, Color::srgb(1.0, 0.6, 0.25));
+        }
+        if device.corrupt {
+            chip(chips, f, "Corrupted: +1 modifier", RED);
+        }
+    });
+    // Facts.
+    card.spawn(Node {
+        column_gap: Val::Px(8.0),
+        ..default()
+    })
+    .with_children(|facts| {
+        fact(facts, f, "AREA LEVEL", super::balance::area_level(tier).to_string());
+        fact(facts, f, "ITEM LEVEL", format!("+{}", 2 * (tier - 1)));
+        fact(facts, f, "STARS", format!("{} / {}", stars(run, i), CYCLES.len()));
+    });
+    heading(card, f, "BOSS");
+    for t in super::boss_twists::twists(k, cycle) {
+        let (n, d) = super::boss_twists::TWISTS[t];
+        card.spawn(hud::text_bundle(f, n, 13.5, Color::WHITE));
+        card.spawn(hud::text_bundle(f, d, 11.5, DIM));
+    }
+    heading(card, f, "TREASURE");
+    if let Some(list) = super::items::BOSS_UNIQUES.get(k) {
+        for name in list {
+            let found = coll.has(name);
+            card.spawn(Node {
+                column_gap: Val::Px(8.0),
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|r| {
+                r.spawn((
+                    Node {
+                        width: Val::Px(30.0),
+                        height: Val::Px(30.0),
+                        border: UiRect::all(Val::Px(1.0)),
+                        ..default()
+                    },
+                    BorderColor::all(if found { LEGEND } else { EDGE }),
+                ))
+                .with_children(|ic| {
+                    if let Some(p) = super::items::unique_icon(name) {
+                        let tint = if found { Color::WHITE } else { Color::srgb(0.45, 0.42, 0.4) };
+                        ic.spawn((
+                            Node {
+                                width: Val::Percent(100.0),
+                                height: Val::Percent(100.0),
+                                ..default()
+                            },
+                            ImageNode::default(),
+                            hud::UiArt::tinted(p, tint),
+                        ));
+                    }
+                });
+                r.spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                })
+                .with_children(|c| {
+                    let col = if found { LEGEND } else { LEGEND.with_alpha(0.65) };
+                    c.spawn(hud::text_bundle(f, (*name).to_string(), 12.0, col));
+                    let (note, ncol) = if found { ("found", GREEN) } else { ("not found yet", DIM) };
+                    c.spawn(hud::text_bundle(f, note, 10.5, ncol));
+                });
+            });
+        }
+    }
+    heading(card, f, "OBJECTIVE");
+    let o = super::objectives::preview(k, cycle, run.town_visits);
+    let o2 = super::objectives::preview_second(k, cycle, run.town_visits);
+    for (n, o) in [(1, o), (2, o2)] {
+        let Some((oname, odo)) = super::objectives::OBJECTIVES.get(usize::from(o).wrapping_sub(1)) else {
+            continue;
+        };
+        let lead = if n == 2 { "Second: " } else { "" };
+        card.spawn(hud::text_bundle(f, format!("{lead}{oname}"), 13.5, PALE_GOLD));
+        card.spawn(hud::text_bundle(f, (*odo).to_string(), 11.5, DIM));
+        card.spawn(hud::text_bundle(
+            f,
+            format!("Reward: {}", super::objectives::reward_text(o)),
+            11.5,
+            GREEN,
+        ));
+    }
+    let hint = if open {
+        "Click the map on the left to travel.".to_string()
+    } else {
+        format!("Clear Tier {} to open it.", tier - 1)
+    };
+    card.spawn((
+        Node {
+            margin: UiRect::top(Val::Px(6.0)),
+            ..default()
+        },
+        hud::text_bundle(f, hint, 11.0, DIM),
+    ));
+}
+
+/// The Pinnacle's card (VISION 11.2).
+fn pinnacle_card(card: &mut ChildSpawnerCommands, f: &Handle<Font>, run: &Run) {
+    card.spawn(hud::text_bundle(f, "Pinnacle: the Twisted Champion", 22.0, GOLD));
+    card.spawn(hud::text_bundle(
+        f,
+        format!(
+            "Gurubashi Arena  ·  Tier {}  ·  no packs",
+            super::boss_twists::PINNACLE_TIER
+        ),
+        13.0,
+        Color::srgb(0.9, 0.88, 0.84),
+    ));
+    let (keys, kcol) = if run.pinnacle_keys > 0 {
+        (format!("Keys: {}. Click the row to spend one.", run.pinnacle_keys), GOLD)
+    } else {
+        ("No key: keys drop from Silithus in Hell or later.".to_string(), RED)
+    };
+    card.spawn(hud::text_bundle(f, keys, 12.5, kcol));
+    heading(card, f, "BOSS");
+    card.spawn(hud::text_bundle(f, "All six twists", 13.5, Color::WHITE));
+    card.spawn(hud::text_bundle(
+        f,
+        "one after another as its life falls: adds, bombs, mending, venom, eruptions, burrows",
+        11.5,
+        DIM,
+    ));
+    heading(card, f, "TREASURE");
+    card.spawn(hud::text_bundle(
+        f,
+        "Two signature uniques. The first comes from the map whose twist you beat fastest.",
+        11.5,
+        LEGEND,
+    ));
+    if run.pinnacle_wins > 0 {
+        heading(card, f, "RECORD");
+        card.spawn(hud::text_bundle(f, format!("Won {} times.", run.pinnacle_wins), 12.5, GREEN));
+    }
 }
 
 fn row(
@@ -451,8 +777,20 @@ fn row(
 /// Hover glow on the rows.
 pub(super) fn waypoint_hover(
     mut rows: Query<(&Interaction, &WaypointAction, &mut BackgroundColor), Changed<Interaction>>,
+    mut device: ResMut<DeviceState>,
 ) {
     for (i, a, mut bg) in &mut rows {
+        // Local mod (VISION 13.10): hovering a map (or the Pinnacle) shows its card.
+        if *i == Interaction::Hovered {
+            let focus = match a {
+                WaypointAction::Map(k) | WaypointAction::Locked(k) => Some(*k),
+                WaypointAction::Pinnacle => Some(PINNACLE_FOCUS),
+                _ => None,
+            };
+            if focus.is_some() && device.focus != focus {
+                device.focus = focus;
+            }
+        }
         if matches!(a, WaypointAction::Cycle(_)) {
             continue;
         }
@@ -751,6 +1089,23 @@ mod tests {
         assert_eq!(clock(392.7), "6:32");
         assert_eq!(clock(-3.0), "0:00");
         assert!(first_clear_gold(18) > first_clear_gold(1));
+    }
+
+    #[test]
+    fn the_device_opens_on_the_next_map_to_clear() {
+        let mut run = Run::default();
+        run.zone_best = vec![0; data::MAPS.len()];
+        assert_eq!(default_focus(&run, 0, None), Some(0), "a new hero sees Elwynn");
+        run.zone_best[zone_of(0).unwrap()] = map_tier(0, 0);
+        assert_eq!(default_focus(&run, 0, None), Some(1), "then Westfall");
+        for k in 0..ATLAS_PATH.len() {
+            run.zone_best[zone_of(k).unwrap()] = map_tier(k, 0);
+        }
+        assert_eq!(default_focus(&run, 0, None), Some(5), "all Normal cleared: the last one");
+        assert_eq!(default_focus(&run, 1, None), Some(0), "Nightmare starts again at Elwynn");
+        // A zone missing from the data is never focused.
+        let only: Vec<usize> = vec![zone_of(2).unwrap()];
+        assert_eq!(default_focus(&run, 1, Some(&only)), Some(2));
     }
 
     #[test]

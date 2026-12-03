@@ -1698,6 +1698,11 @@ pub(super) fn unique_names() -> Vec<&'static str> {
     UNIQUES.iter().map(|u| u.name).collect()
 }
 
+/// Local mod (VISION 13.10): a unique's icon, for the Map Device's treasure list.
+pub(super) fn unique_icon(name: &str) -> Option<&'static str> {
+    UNIQUES.iter().find(|u| u.name == name).map(|u| u.icon)
+}
+
 /// A unique by name, if it exists.
 pub(super) fn roll_named_unique(rng: &mut Rng, name: &str, item_level: u32) -> Option<Item> {
     let u = UNIQUES.iter().find(|u| u.name == name)?;

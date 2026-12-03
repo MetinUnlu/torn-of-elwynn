@@ -1430,3 +1430,48 @@ as an elite or called boss turning dead, the road boss by `Run::road_boss_slain`
 The curves are unit-tested (hit and slam trauma, bounded smooth shake, the kill moment ending at
 exactly full speed); the feel itself needs a window. Tuning knobs at the top of the impact block in
 `feel.rs`. Also in this pass: the `H` card gained `G` (colour grading) and the map's Enter.
+
+### 13.10 The Map Device as an atlas: scan on the left, read on the right  **[shipped, first version]** (`waypoint.rs`)
+
+**Why.** The owner asked for the portal to open "an aesthetic menu". The device works, but it is a
+660 px column of rows, each with five lines of 11.5 px grey text (tier, modifiers, area level,
+item level, stars, status, boss, treasure, objective): over forty lines of equal weight. Choosing a
+map is two questions asked in order: *which maps can I run* (a scan) and *what is this one like*
+(a read). One list cannot serve both. PoE's atlas, Diablo's map table and every good level-select
+split them: a compact list to scan, a detail card for the one under the cursor.
+
+**Layout** (one panel, about 780 px wide):
+- **Header.** "Map Device" in arcane blue, the atlas summary right beside it ("12 stars:
+  +12 passive points, +12% magic find"), and the one-line rule under it.
+- **Return row** (when the hero left a road) and the **cycle tabs**, full width, as today.
+- **Left, the list** (270 px): one compact row per map: `2. Westfall` (state-coloured) over
+  `Tier 8 · Nightmare`, with **three star pips** (gold when earned, hollow when not) and a status
+  word on the right (Cleared green, Open gold, Locked red). The focused map's row has a gold edge.
+  Under the maps: the Pinnacle row and the Corrupt toggle, compact the same way.
+- **Right, the detail card** for the focused map:
+  1. The zone name, 24 px, coloured by state; `Map 2 of 6 · Nightmare · Tier 8` under it; the status
+     in words ("Cleared", "Open: the next map to clear", "Locked: clear Tier 7 first").
+  2. **Modifier chips**: each modifier as a small orange pill; "No modifiers" as a grey one; a red
+     "Corrupted: +1 modifier" pill while the toggle is on.
+  3. **Three fact blocks**: AREA LEVEL / ITEM LEVEL / STARS, small grey caption over a big number.
+  4. **Boss**: each twist's name in white with its one-line description under it.
+  5. **Treasure**: the boss's three signature uniques, each with its icon (32 px, orange edge) and
+     name; one already in the Collection says "found" in green, the rest are dimmed: a reason to go.
+  6. **Objective**: name, what to do, and the reward in green; Torment's second objective under it.
+  7. A footer hint: "Click the map to travel." (or what unlocks it).
+- **Focus.** Hovering a row focuses it. When the device opens, the focus starts on the next map
+  to clear (the first open, uncleared one), so the card shows the obvious choice before any mouse
+  move. Hovering the Pinnacle row shows its own card (tier, keys, wins, how it works).
+- **Footer.** Close (Esc or E), as today.
+
+**Rules.** One click on an open map still travels at once (no extra confirm step: the card has
+already been read on hover). Locked rows stay hoverable, so a player can read what is coming. The
+panel rebuilds only when its contents or the focus change. Everything the old rows said is still
+said, once, in the card.
+
+*As built.* `DeviceState::focus` holds the card's map (`PINNACLE_FOCUS` for the Pinnacle);
+`waypoint_hover` sets it, `default_focus` picks the next map to clear when the device opens
+(unit-tested), and the build stamp includes it and the Collection's version. `map_row`, `map_card`
+and `pinnacle_card` draw the list and the cards; treasure icons come from `items::unique_icon`. The
+panel is 820 px wide with a 270 px list. Not seen in a window yet: the tour's `device` picture
+will show it.

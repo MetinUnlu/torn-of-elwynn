@@ -125,6 +125,10 @@ character** from the pause menu shows the new start; old saves keep their skills
 27. **Impact**: take a big hit or stand near a boss slam: the camera should shake briefly (smooth,
     not jittery). Kill a map's end boss: the game should drop to slow motion for under a second
     and ease back. Too much? `SHAKE_SCALE` in `feel.rs` (0 turns shake off).
+28. **Map Device**: `E` at the portal. The maps are a short list on the left (stars as dots, Open /
+    Cleared / Locked); move the mouse over one and the right side shows its card: modifiers, area
+    and item level, the boss, its three treasure uniques (lit once you found them) and the
+    objective. One click on an open map still travels. Does it fit your screen?
 
 What to watch for: the forge window is now 1010 px wide (three columns); check it fits your
 screen. The Burrow hides the boss with `Visibility::Hidden`; if the boss model still shows, it

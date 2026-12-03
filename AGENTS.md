@@ -402,6 +402,10 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 76. **Impact** (`feel::impact`, VISION 13.9): trauma-model camera shake on hits of 12%+ health,
     slams landing within 14 yd, and leaders dying; the road boss's death adds a 0.8 s slow-motion
     kill moment (`Time<Virtual>` relative speed, on real time). `SHAKE_SCALE = 0` turns shake off.
+77. **Map Device as an atlas** (`waypoint.rs`, VISION 13.10): a compact map list (star pips, state
+    word, gold edge on the focused one) beside a detail card for the hovered map: modifier chips,
+    area level / item level / stars blocks, boss twists, the three treasure uniques with icons
+    (found ones lit), objectives with rewards. Opens focused on the next map to clear.
 
 ## Known issues / not verified
 

@@ -129,6 +129,9 @@ character** from the pause menu shows the new start; old saves keep their skills
     Cleared / Locked); move the mouse over one and the right side shows its card: modifiers, area
     and item level, the boss, its three treasure uniques (lit once you found them) and the
     objective. One click on an open map still travels. Does it fit your screen?
+29. **Loot fountain**: kill a boss or a champion: its drops should pop out, arc and land spread
+    around the body, each label appearing (and a beam rising) as it lands. F1 -> drop a loot pack
+    shows it in town too.
 
 What to watch for: the forge window is now 1010 px wide (three columns); check it fits your
 screen. The Burrow hides the boss with `Visibility::Hidden`; if the boss model still shows, it

@@ -153,7 +153,11 @@ pub(super) fn loot_beams(
     mut assets: Local<Option<BeamAssets>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    fresh: Query<(Entity, &GroundItem, &Transform), (Without<Beamed>, Without<Beam>)>,
+    // A drop in flight gets its beam when it lands (VISION 13.11).
+    fresh: Query<
+        (Entity, &GroundItem, &Transform),
+        (Without<Beamed>, Without<Beam>, Without<super::items::LootArc>),
+    >,
     items: Query<(&Transform, &GroundItem), Without<Beam>>,
     mut beams: Query<(Entity, &mut Beam, &mut Transform), Without<GroundItem>>,
 ) {

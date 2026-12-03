@@ -1475,3 +1475,33 @@ said, once, in the card.
 and `pinnacle_card` draw the list and the cards; treasure icons come from `items::unique_icon`. The
 panel is 820 px wide with a 270 px list. Not seen in a window yet: the tour's `device` picture
 will show it.
+
+### 13.11 The loot fountain: drops burst out and spread  **[shipped, first version]** (`items::fly_loot`)
+
+**Why.** Drops appear in place, at fixed offsets of 0.8-2.2 yd around the corpse. Two problems:
+- **No moment.** An item just *is there*; the kill that earned it has no payoff beat. Every loot
+  game since Diablo throws the loot: it pops out, arcs and lands with a little bounce, and the eye
+  follows it.
+- **Pile-ups.** A boss drops gear, a support gem, a skill and maybe its signature unique within
+  1.6 yd of one point: their labels overlap and the sacks clip into each other, so the best drop
+  of the map is the hardest to read.
+
+**Rules.**
+- Each drop **flies from the corpse to its own landing spot**: a parabola peaking 1.6 yd up (2.2
+  for Epic, 2.6 for unique and set pieces, so the good ones fly higher), spinning as it goes.
+- Flight takes 0.42-0.63 s (staggered per item), so a boss's drops come out as a short burst
+  rather than one blob.
+- **Landing spots sit on two rings** around the corpse: six slots 60 degrees apart at 1.5 yd, the
+  next six at 2.4 yd turned 37 degrees, and so on. Any six drops in a row (a boss's whole burst)
+  land at least 1.17 yd apart, so sacks never clip and labels separate.
+- The spot drops to the ground under it (when the ground is within 2 yd of the corpse's height,
+  so a drop by a ledge never falls off it).
+- **While in flight** an item cannot be picked up, has no label and no beam: the label appears and
+  the beam rises as it lands, which is the moment the player's eye arrives.
+- The arc runs on game time: pausing freezes it; nothing else about drops changes (chances, the
+  loot filter, auto-salvage).
+
+*As built.* `spawn_ground` adds a `LootArc` to every ground item (so the dev panel's and the tour's
+drops fly too); `fly_loot` moves it and removes the arc on landing. `collect_items`, `loot_labels`
+and `loot_beams` skip items that still have one. `landing_offset` and `arc_point` are unit-tested
+(any six drops in a row land 1.17 yd or more apart). Not seen in a window yet.

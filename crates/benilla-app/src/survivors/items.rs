@@ -1900,12 +1900,86 @@ pub(super) fn spawn_ground(commands: &mut Commands, serial: u64, pos: Vec3, item
         ItemKind::Gear(_) => (5511, 0.6),
         ItemKind::Skill(_) | ItemKind::Support(_) => (259, 0.35),
     };
+    // Local mod (VISION 13.11): the drop flies from the corpse to its own spot; better ones higher.
+    let peak = match item.rarity {
+        Rarity::Legendary => 2.6,
+        Rarity::Epic => 2.2,
+        _ => 1.6,
+    };
     let e = units::spawn_object(commands, serial, display, scale, pos);
-    commands.entity(e).insert(GroundItem {
-        item,
-        pulled: false,
-        speed: 6.0,
-    });
+    commands.entity(e).insert((
+        GroundItem {
+            item,
+            pulled: false,
+            speed: 6.0,
+        },
+        LootArc {
+            from: pos,
+            to: pos + landing_offset(serial),
+            t: 0.0,
+            secs: 0.42 + 0.07 * (serial % 4) as f32,
+            peak,
+            grounded: false,
+        },
+    ));
+}
+
+/// Local mod (VISION 13.11): a drop in flight from the corpse to its landing spot. While it has
+/// this, it cannot be picked up and has no label or beam.
+#[derive(Component)]
+pub(super) struct LootArc {
+    from: Vec3,
+    to: Vec3,
+    t: f32,
+    secs: f32,
+    peak: f32,
+    /// The landing spot has been dropped to the ground.
+    grounded: bool,
+}
+
+/// Where drop number `serial` lands around its corpse: six slots 60 degrees apart on a ring, the
+/// next six on the other ring (1.5 or 2.4 yd) turned 37 degrees, so any six drops in a row (a
+/// boss's burst) land at least 1.17 yd apart and their labels separate.
+pub(super) fn landing_offset(serial: u64) -> Vec3 {
+    let (slot, block) = ((serial % 6) as f32, serial / 6);
+    let a = (slot * 60.0 + (block % 360) as f32 * 37.0).to_radians();
+    let r = if block % 2 == 0 { 1.5 } else { 2.4 };
+    Vec3::new(a.cos() * r, 0.0, a.sin() * r)
+}
+
+/// The point `s` (0..1) along a drop's flight: straight across, a parabola up `peak` yards.
+pub(super) fn arc_point(from: Vec3, to: Vec3, peak: f32, s: f32) -> Vec3 {
+    let s = s.clamp(0.0, 1.0);
+    from.lerp(to, s) + Vec3::Y * (4.0 * peak * s * (1.0 - s))
+}
+
+/// Flies drops along their arcs (game time: a pause freezes them) and lands them.
+pub(super) fn fly_loot(
+    mut commands: Commands,
+    time: Res<Time>,
+    world: benilla_world::world_point::WorldPoint,
+    mut flying: Query<(Entity, &mut Transform, &mut LootArc)>,
+) {
+    let dt = time.delta_secs();
+    for (e, mut tf, mut arc) in &mut flying {
+        if !arc.grounded {
+            arc.grounded = true;
+            // Onto the ground under the spot, unless that is a ledge's foot far below.
+            if let Some(h) = world.terrain_height_under(arc.to + Vec3::Y * 2.0) {
+                if (h - arc.from.y).abs() < 2.0 {
+                    arc.to.y = h;
+                }
+            }
+        }
+        arc.t += dt;
+        let s = arc.t / arc.secs.max(0.01);
+        tf.translation = arc_point(arc.from, arc.to, arc.peak, s);
+        if s >= 1.0 {
+            commands.entity(e).remove::<LootArc>();
+        } else {
+            tf.rotate_y(dt * 9.0);
+        }
+    }
 }
 
 /// Items in reach fly to the hero and land in the slots or the bag.
@@ -1915,7 +1989,7 @@ pub(super) fn collect_items(
     mut run: ResMut<Run>,
     spells: Option<Res<crate::ui_action::Spells>>,
     hero: Query<&Transform, (With<Hero>, Without<GroundItem>)>,
-    mut items: Query<(Entity, &mut Transform, &mut GroundItem)>,
+    mut items: Query<(Entity, &mut Transform, &mut GroundItem), Without<LootArc>>,
     (mut coll, selection): (ResMut<super::collection::Collection>, Res<super::Selection>),
 ) {
     let Ok(h) = hero.single() else { return };
@@ -2120,7 +2194,7 @@ pub(super) fn loot_labels(
     font: Option<Res<super::hud::HudFont>>,
     spells: Option<Res<crate::ui_action::Spells>>,
     ui_scale: Res<UiScale>,
-    fresh: Query<(Entity, &GroundItem), Without<Labeled>>,
+    fresh: Query<(Entity, &GroundItem), (Without<Labeled>, Without<LootArc>)>,
     targets: Query<&Transform, With<GroundItem>>,
     cams: Query<(&Camera, &Transform), With<benilla_world::view::WorldCamera>>,
     mut labels: Query<(Entity, &LootLabel, &mut Node, &mut Visibility)>,
@@ -2338,5 +2412,32 @@ mod salvage_tests {
         assert!(auto_salvage(&rare, true, 20, 2), "Strict salvages an outlevelled Rare");
         let skill = Item::skill("fireball", 1);
         assert!(!auto_salvage(&skill, true, 5, 2));
+    }
+}
+
+#[cfg(test)]
+mod fountain_tests {
+    use super::*;
+
+    #[test]
+    fn drops_from_one_kill_spread_and_fly_in_an_arc() {
+        // Any six drops in a row (a boss's burst): every landing spot 1.5-2.4 yd out, none closer
+        // than a yard to another, so their labels separate.
+        for start in 0..40u64 {
+            let spots: Vec<Vec3> = (start..start + 6).map(landing_offset).collect();
+            for (i, a) in spots.iter().enumerate() {
+                let r = a.length();
+                assert!((1.49..=2.41).contains(&r), "radius {r}");
+                for b in &spots[i + 1..] {
+                    assert!(a.distance(*b) > 1.0, "{a} and {b} too close (from {start})");
+                }
+            }
+        }
+        let (from, to) = (Vec3::new(0.0, 10.0, 0.0), Vec3::new(2.0, 10.0, 0.0));
+        assert_eq!(arc_point(from, to, 2.0, 0.0), from);
+        assert_eq!(arc_point(from, to, 2.0, 1.0), to);
+        let mid = arc_point(from, to, 2.0, 0.5);
+        assert!((mid.y - 12.0).abs() < 1e-4 && (mid.x - 1.0).abs() < 1e-4, "peaks halfway");
+        assert_eq!(arc_point(from, to, 2.0, 3.0), to, "clamped past the end");
     }
 }

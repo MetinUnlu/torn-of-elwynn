@@ -263,6 +263,8 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(Update, items::loot_labels.after(WorldStage::Input))
             // Local mod (VISION 13.7): light columns over the best drops.
             .add_systems(Update, beams::loot_beams.after(WorldStage::Input))
+            // Local mod (VISION 13.11): drops arc out of the corpse and spread before they settle.
+            .add_systems(Update, items::fly_loot.after(WorldStage::Input))
             .add_systems(Update, enemies::foe_labels.after(WorldStage::Input))
             // Local mod (VISION 13.2): monster health bars.
             .add_systems(Update, foebars::foe_bars.after(WorldStage::Input))

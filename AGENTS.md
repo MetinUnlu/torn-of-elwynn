@@ -383,6 +383,9 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     (`foebars.rs`), banners on a dark backing with a trail of overwritten ones, and a red danger
     vignette below 35% health plus a flash on hits of 12%+ (`feel.rs`). Unit-tested; not seen in
     a window yet.
+72. **First-time tips** (`tips.rs`, VISION 13.5): 13 one-line tips (town, road keys, points, potion,
+    gem, compare, orb, unique, set, device, forge, map, death), each shown once for 9 s above the
+    hotbar, never during the road boss fight; remembered for every class in `survivors-tips.txt`.
 
 ## Known issues / not verified
 

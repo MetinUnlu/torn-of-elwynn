@@ -34,6 +34,7 @@ mod potions;
 mod road_events;
 mod save;
 mod sets;
+mod tips;
 mod sheet;
 mod town;
 mod town_scene;
@@ -200,6 +201,9 @@ impl Plugin for SurvivorsPlugin {
             .init_resource::<collection::Collection>()
             .init_resource::<collection::CollectionState>()
             .add_systems(Update, collection::collection_card.after(WorldStage::Input))
+            // Local mod (VISION 13.5): first-time tips.
+            .init_resource::<tips::Tips>()
+            .add_systems(Update, tips::tips.after(WorldStage::Input))
             .init_resource::<road_events::RoadEvents>()
             .init_resource::<road_events::PoolRequests>()
             .init_resource::<boss_twists::ActiveTwists>()

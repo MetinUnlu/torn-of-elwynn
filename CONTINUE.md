@@ -108,6 +108,9 @@ character** from the pause menu shows the new start; old saves keep their skills
     slides down. Get below a third of your health: the screen's edges turn red and pulse. Kill a
     boss: its banner, the drop banner and the objective result should all stay readable, the older
     ones as smaller lines under the newest.
+23. **First-time tips**: a new character in Goldshire should get the town tip, then the road keys
+    on the first map, the passive-point tip at level 2, and so on, one at a time. Delete
+    `benilla-config\survivors-tips.txt` to see them all again.
 
 What to watch for: the forge window is now 1010 px wide (three columns); check it fits your
 screen. The Burrow hides the boss with `Visibility::Hidden`; if the boss model still shows, it

@@ -1275,12 +1275,20 @@ saves a picture of each would verify a dozen features at once (13.6).
 - **Heavy-hit flash.** A hit that takes 12% of maximum health or more flashes the edge red for
   0.35 s, so a boss slam is felt even when the hero survives it comfortably.
 
-### 13.5 First-time tips (progressive disclosure)  **[designed]**
+### 13.5 First-time tips (progressive disclosure)  **[shipped, first version]** (`tips.rs`)
 Each system explains itself the first time it matters, once per player (a shared
 `survivors-tips.txt`): the first orb ("Orbs pay for Smith Argus's crafts instead of gold"), the
 first gem, the first set piece, the first unspent passive point ("P opens the tree"), the first
 death, the first Map Device visit, the first unique. One line in a tip box above the hotbar for
 eight seconds with a key hint; never more than one tip at a time, and none during a boss fight.
+
+*As built.* Thirteen tips (`tips::TIPS`): town, road keys, passive point, low health (Shift+1),
+support gem, item comparison, orb, unique, set piece, Map Device, forge, zone map (after 90 s on a
+road) and death. Each shows for 9 s in a gold-edged box 140 px above the screen's bottom, with
+"H shows every key" under it; the queue waits during the road boss's fight and while the game is
+paused, levelling or in the dev panel. The box draws over modal screens, so the device and forge
+tips appear inside them. Shown keys go to `survivors-tips.txt` (one per line, shared by every class;
+delete the file to see them all again).
 
 ### 13.6 The screenshot tour  **[designed]**
 `WOW_SURVIVORS_TOUR=1` makes auto mode open, photograph and close every screen in turn (character,

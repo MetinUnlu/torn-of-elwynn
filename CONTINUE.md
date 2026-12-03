@@ -119,6 +119,9 @@ character** from the pause menu shows the new start; old saves keep their skills
     set pieces a green one, Epics a purple one; skill books and Rares with a T1 affix get a short
     cyan or white one. Walk away: the minimap (top right) keeps a coloured diamond on its rim
     pointing at them. Too bright, too faint or too thick? Say so; it is one number each.
+26. **Header plate**: the top-centre header now sits on a dark plate with a thin gold edge: the zone
+    and tier big, then the map's modifiers, the area level / packs / boss distance, and the
+    objective in smaller coloured lines. Check the `·` dots draw (not boxes) and that it reads well.
 
 What to watch for: the forge window is now 1010 px wide (three columns); check it fits your
 screen. The Burrow hides the boss with `Visibility::Hidden`; if the boss model still shows, it

@@ -396,6 +396,9 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     (green, 9 yd), Epics (purple, 6.5 yd), skill books (cyan) and Rares with a T1 affix (white,
     3.5 yd); they rise as the item lands, breathe, and go when it flies to the hero. The minimap
     shows the same drops as diamonds, pinned to its rim when out of view. Not seen in a window yet.
+75. **Header plate** (`hud.rs` `HeaderParts`/`HeaderPart`, VISION 13.8): the top-centre header sits on
+    a dark gold-edged plate; zone and tier big, then modifiers (orange), status (area level, packs,
+    boss distance; green once the boss dies) and the objective in smaller lines, `·` not `|`.
 
 ## Known issues / not verified
 

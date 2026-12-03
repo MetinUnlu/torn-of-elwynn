@@ -46,6 +46,50 @@ pub(super) struct XpText;
 pub(super) struct LevelText;
 #[derive(Component)]
 pub(super) struct TimerText;
+/// Local mod (VISION 13.8): the header plate's styled parts after the title, in order.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum HeaderPart {
+    Tier,
+    Mods,
+    Status,
+    Objective,
+}
+
+/// Local mod (VISION 13.8): what the header plate says, part by part.
+#[derive(Default, Debug, PartialEq)]
+pub(super) struct HeaderParts {
+    pub title: String,
+    pub tier: String,
+    /// Gold on a road, green in town.
+    pub town: bool,
+    pub mods: String,
+    pub status: String,
+    /// The status is the boss-slain line (green).
+    pub won: bool,
+    pub objective: String,
+}
+
+/// Header colours: the title, the tier on a road and in town, modifiers, status, a won map, the
+/// objective.
+const HEAD_TITLE: Color = Color::srgb(0.96, 0.93, 0.86);
+const HEAD_TIER: Color = Color::srgb(1.0, 0.82, 0.25);
+const HEAD_TOWN: Color = Color::srgb(0.55, 0.9, 0.55);
+const HEAD_MODS: Color = Color::srgb(1.0, 0.6, 0.25);
+const HEAD_STATUS: Color = Color::srgb(0.78, 0.76, 0.72);
+const HEAD_WON: Color = Color::srgb(0.45, 1.0, 0.45);
+const HEAD_OBJECTIVE: Color = Color::srgb(0.95, 0.85, 0.55);
+
+/// The text of one header span and its colour; lines after the title start with a newline, and an
+/// empty part draws nothing.
+pub(super) fn header_span(parts: &HeaderParts, part: HeaderPart) -> (String, Color) {
+    let line = |s: &str| if s.is_empty() { String::new() } else { format!("\n{s}") };
+    match part {
+        HeaderPart::Tier => (parts.tier.clone(), if parts.town { HEAD_TOWN } else { HEAD_TIER }),
+        HeaderPart::Mods => (line(&parts.mods), HEAD_MODS),
+        HeaderPart::Status => (line(&parts.status), if parts.won { HEAD_WON } else { HEAD_STATUS }),
+        HeaderPart::Objective => (line(&parts.objective), HEAD_OBJECTIVE),
+    }
+}
 #[derive(Component)]
 pub(super) struct KillText;
 #[derive(Component)]
@@ -571,15 +615,42 @@ pub(super) fn setup_hud(
                         },
                     ));
                 });
-                // Area header, with the level and kill/gold count on one line under it.
-                row.spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    row_gap: Val::Px(2.0),
-                    ..default()
-                })
+                // Area header, with the level and kill/gold count on one line under it. Local mod
+                // (VISION 13.8): on a plate, the title big and the rest in smaller styled lines.
+                row.spawn((
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        row_gap: Val::Px(3.0),
+                        padding: UiRect::axes(Val::Px(12.0), Val::Px(5.0)),
+                        border: UiRect::all(Val::Px(1.0)),
+                        border_radius: BorderRadius::all(Val::Px(6.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.02, 0.015, 0.01, 0.62)),
+                    BorderColor::all(Color::srgba(0.55, 0.45, 0.25, 0.7)),
+                ))
                 .with_children(|col| {
-                    col.spawn((TimerText, centered(f, "Town Sanctuary", 22.0, Color::WHITE)));
+                    col.spawn((TimerText, centered(f, "Town Sanctuary", 20.0, HEAD_TITLE)))
+                        .with_children(|t| {
+                            for (part, size) in [
+                                (HeaderPart::Tier, 20.0),
+                                (HeaderPart::Mods, 13.0),
+                                (HeaderPart::Status, 13.0),
+                                (HeaderPart::Objective, 13.0),
+                            ] {
+                                t.spawn((
+                                    part,
+                                    TextSpan::new(""),
+                                    TextFont {
+                                        font: f.clone(),
+                                        font_size: size,
+                                        ..default()
+                                    },
+                                    TextColor(HEAD_TIER),
+                                ));
+                            }
+                        });
                     col.spawn(Node {
                         column_gap: Val::Px(14.0),
                         ..default()
@@ -1483,6 +1554,7 @@ pub(super) fn refresh_hud(
     rows: Query<(Entity, Has<AbilityRow>), Or<(With<AbilityRow>, With<PassiveRow>)>>,
     mut sweeps: ResMut<Assets<SweepUiMaterial>>,
     mut last_version: Local<Option<u32>>,
+    mut header_spans: Query<(&mut TextSpan, &mut TextColor, &HeaderPart)>,
 ) {
     let need = data::xp_to_next(run.level);
     if let Ok(mut n) = ui_vis.p0().single_mut() {
@@ -1499,15 +1571,17 @@ pub(super) fn refresh_hud(
     }
     let alive = enemies.iter().filter(|e| !e.dead).count();
     let header = match run.area {
-        AreaMode::Town => format!("{} (Town)", super::town_scene::town_name(selection.stage_def().name)),
-        AreaMode::Road { tier } if run.road_boss_slain => {
-            format!("{} T{tier}  —  Boss Slain! Enter Exit Portal", selection.stage_def().name)
-        }
+        AreaMode::Town => HeaderParts {
+            title: super::town_scene::town_name(selection.stage_def().name).to_string(),
+            tier: "  ·  Town".into(),
+            town: true,
+            ..default()
+        },
         AreaMode::Road { tier } => {
             let cleared = spawner.packs.iter().filter(|p| p.cleared).count();
             let total = spawner.packs.len().max(1);
             let boss_str = hero.single().ok().map_or_else(
-                || format!("Foes: {alive}"),
+                || format!("Foes {alive}"),
                 |htf| {
                     let d = super::units::flat(spawner.boss_pos - htf.translation);
                     let dist = d.length().round() as u32;
@@ -1522,7 +1596,7 @@ pub(super) fn refresh_hud(
                         6 => "S",
                         _ => "SE",
                     };
-                    format!("Boss: {dist} yd {dir}")
+                    format!("Boss {dist} yd {dir}")
                 },
             );
             // Local mod: the map's modifiers (a corruption included), if any.
@@ -1530,24 +1604,38 @@ pub(super) fn refresh_hud(
                 .into_iter()
                 .map(|k| super::enemies::TIER_MODS[k].0)
                 .collect();
-            let mods = if mods.is_empty() {
-                String::new()
-            } else {
-                format!(" ({})", mods.join(", "))
-            };
             // Local mod (VISION ch. 10): the map's level, and the XP cut when out-levelled.
-            let objective = super::objectives::status_text(&run);
-            let objective = if objective.is_empty() { objective } else { format!("\n{objective}") };
-            format!(
-                "{} T{tier}{mods}  |  {}  |  Packs: {cleared}/{total}  |  {boss_str}{objective}",
-                selection.stage_def().name,
-                super::balance::level_note(run.level, tier)
-            )
+            let status = if run.road_boss_slain {
+                "Boss slain! The exit portal is open.".to_string()
+            } else {
+                format!(
+                    "{}  ·  Packs {cleared}/{total}  ·  {boss_str}",
+                    super::balance::level_note(run.level, tier)
+                )
+            };
+            HeaderParts {
+                title: selection.stage_def().name.to_string(),
+                tier: format!("  ·  T{tier}"),
+                town: false,
+                mods: mods.join(" · "),
+                status,
+                won: run.road_boss_slain,
+                objective: super::objectives::status_text(&run),
+            }
         }
     };
     if let Ok(mut t) = texts.p1().single_mut() {
-        if **t != header {
-            **t = header;
+        if **t != header.title {
+            **t = header.title.clone();
+        }
+    }
+    for (mut span, mut color, part) in &mut header_spans {
+        let (text, c) = header_span(&header, *part);
+        if **span != text {
+            **span = text;
+        }
+        if color.0 != c {
+            color.0 = c;
         }
     }
     let (kills, gold) = (run.kills, run.gold);
@@ -2931,5 +3019,38 @@ pub(super) fn show_panels(
     }
     for root in &mut roots.p4() {
         set(root, p == Phase::GameOver);
+    }
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+
+    #[test]
+    fn the_header_plate_puts_each_part_on_its_own_line() {
+        let road = HeaderParts {
+            title: "Westfall".into(),
+            tier: "  ·  T4".into(),
+            mods: "Swift · Brutal".into(),
+            status: "Area lv 12  ·  Packs 3/40  ·  Boss 120 yd NE".into(),
+            ..default()
+        };
+        assert_eq!(header_span(&road, HeaderPart::Mods).0, "\nSwift · Brutal");
+        assert_eq!(header_span(&road, HeaderPart::Objective).0, "", "no objective, no empty line");
+        assert_eq!(header_span(&road, HeaderPart::Tier), ("  ·  T4".to_string(), HEAD_TIER));
+        let town = HeaderParts {
+            title: "Goldshire".into(),
+            tier: "  ·  Town".into(),
+            town: true,
+            ..default()
+        };
+        assert_eq!(header_span(&town, HeaderPart::Tier).1, HEAD_TOWN);
+        assert_eq!(header_span(&town, HeaderPart::Status).0, "");
+        let won = HeaderParts {
+            status: "Boss slain! The exit portal is open.".into(),
+            won: true,
+            ..default()
+        };
+        assert_eq!(header_span(&won, HeaderPart::Status).1, HEAD_WON);
     }
 }

@@ -1358,3 +1358,34 @@ a beam, the rise and breath curves); not yet seen in a window.
 
 **How to check.** The screenshot tour's `loot` picture drops a unique and an Epic beside the hero in
 town: an orange and a purple beam should stand over them.
+
+### 13.8 The header plate: the top of the screen reads at a glance  **[shipped, first version]** (`hud.rs`)
+
+**Why.** The road header is one 22 px white line: `Elwynn Forest T3 (Swift, Brutal)  |  Area lv 5
+(XP -25%)  |  Packs: 3/40  |  Boss: 120 yd NE`, with the objective on a second line at the same size,
+straight on the world. Everything weighs the same, so nothing is found quickly, and the pipes look
+like debug output next to WoW's art. A player looks up for one of three things: *where am I and
+how hard is it*, *how far is the boss*, *how is my objective going*. The plate answers each on its
+own line, biggest first.
+
+**Layout** (top centre, the existing column; the level/kills/gold line stays under it):
+1. **Title**, 20 px: the zone in warm white, then `·  T3` in gold. In town: `Goldshire` and
+   `·  Town` in soft green. After the boss: unchanged (the status line says it).
+2. **Modifiers**, 13 px orange, only when the map has any: `Swift · Brutal · Corrupted`.
+3. **Status**, 13 px light grey: `Area lv 5 (XP -25%)  ·  Packs 3/40  ·  Boss 120 yd NE`. After the
+   boss: `Boss slain! The exit portal is open.` in green. Empty in town.
+4. **Objective**, 13 px pale gold, when the map has one (both, joined by `+`, in Torment).
+
+**Plate.** A dark translucent backing (62% black-brown, like the banner's), a 1 px muted gold edge,
+6 px rounded corners and 12 x 5 px padding: the WoW tooltip look, so it belongs to the art. It hugs
+its text; in town it shrinks to the title.
+
+**Separators.** ` · ` (a middle dot, in the WoW font) instead of `|` everywhere in the header.
+
+**Rules.** The header is written only when its text changes (as today). Nothing else reads it.
+
+*As built.* `TimerText` holds the title; four `TextSpan` children (`hud::HeaderPart`) carry the
+tier, modifiers, status and objective in their own size and colour, filled from `HeaderParts` by
+`header_span` (unit-tested). The plate is the header column's own node, so the level, kills and gold
+line sits inside it too. Not seen in a window yet: if the middle dot is missing from the WoW font
+it shows as a box, and the fix is one string.

@@ -157,6 +157,7 @@ pub(super) fn tips(
     mut boxes: Query<(&mut Node, &mut Visibility), With<TipBox>>,
     mut texts: Query<&mut Text, With<TipText>>,
     mut prev_hp: Local<f32>,
+    opts: Res<super::options::Options>,
 ) {
     if !tips.loaded {
         let mut t = path()
@@ -185,7 +186,8 @@ pub(super) fn tips(
     }
     *prev_hp = run.hp;
     let boss_fight = foes.iter().any(|e| e.area_boss && e.aggro && !e.dead);
-    let quiet = matches!(ph, Phase::LevelUp | Phase::Paused | Phase::Admin);
+    // Tips off (VISION 13.12) holds them all, unshown, until they are turned on again.
+    let quiet = matches!(ph, Phase::LevelUp | Phase::Paused | Phase::Admin) || !opts.tips;
     if tips.step(time.delta_secs(), boss_fight || quiet).is_some() {
         if let Some(p) = path() {
             let _ = std::fs::write(p, tips.encode());

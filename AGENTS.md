@@ -409,6 +409,9 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 78. **Loot fountain** (`items::LootArc`, `fly_loot`, VISION 13.11): drops arc out of the corpse
     (higher for Epic and unique), spinning, onto two rings of landing slots so a boss's burst never
     piles up; no pickup, label or beam until they land.
+79. **Options** (`options.rs`, VISION 13.12): an Options card on the pause screen: Camera Far /
+    Mid / Close (30/26/22 yd, 61/58/55 degrees), Screen shake Full / Low / Off, Tips On / Off,
+    Loot beams On / Off; saved in `survivors-options.txt`, shared by every class.
 
 ## Known issues / not verified
 

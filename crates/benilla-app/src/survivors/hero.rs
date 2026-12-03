@@ -96,6 +96,8 @@ pub(super) struct CamRig {
     /// Elevation above the horizon (radians), clamped so the camera never dives underground.
     pub pitch: f32,
     pub mode: CamMode,
+    /// Local mod (VISION 13.12): the angle `C` locks back to (the Options camera preset's).
+    pub base_pitch: f32,
 }
 
 impl Default for CamRig {
@@ -107,6 +109,7 @@ impl Default for CamRig {
             yaw: 0.0,
             pitch: FIXED_PITCH,
             mode: CamMode::Orbit,
+            base_pitch: FIXED_PITCH,
         }
     }
 }
@@ -619,7 +622,7 @@ pub(super) fn place_camera(
             CamMode::Fixed => CamMode::Orbit,
             CamMode::Orbit => {
                 rig.yaw = 0.0;
-                rig.pitch = FIXED_PITCH;
+                rig.pitch = rig.base_pitch;
                 CamMode::Fixed
             }
         };

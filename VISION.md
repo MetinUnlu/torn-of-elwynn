@@ -1247,7 +1247,7 @@ matters now. PoE survives this with a wiki; two brothers playing locally will no
 about 40 px tall at 1080p, and grey wolves on gold Westfall grass read as texture. ARPGs frame the
 hero at roughly a tenth of the screen height with a slightly lower angle. (Zoom already exists;
 the default is the decision. Proposed: 24 yd at 56 degrees, for the owner to try before it is
-changed, see 13.3.) The town and road shots show strong WoW art; the UI on top of it is plain
+changed, see 13.3. Now an option: Far, Mid or Close in the pause menu, 13.12.) The town and road shots show strong WoW art; the UI on top of it is plain
 text with `|` separators and no backing, which looks unfinished next to the art.
 
 **Game methodology (how we know).** Almost everything since item 40 is "unit-tested, not seen in
@@ -1505,3 +1505,35 @@ will show it.
 drops fly too); `fly_loot` moves it and removes the arc on landing. `collect_items`, `loot_labels`
 and `loot_beams` skip items that still have one. `landing_offset` and `arc_point` are unit-tested
 (any six drops in a row land 1.17 yd or more apart). Not seen in a window yet.
+
+### 13.12 Options: the player tunes the feel  **[shipped, first version]** (`options.rs`)
+
+**Why.** Chapter 13 added feel that is a matter of taste (shake, beams, tips) and left one open
+question for the owner, the camera's default distance. Taste belongs to the player, not to a
+constant in the code: a brother who gets motion-sick from shake, or who wants the hero bigger on
+screen, should change it in two clicks and have it stick.
+
+**Where.** The pause menu (`Esc`) gains an **Options** panel to the right of its buttons: a small
+gold-edged card, one row per option. Clicking a row cycles its value; the row reads
+`Camera: Mid` and so on. Saved at once to `survivors-options.txt` beside the saves (shared by every
+class), read at start.
+
+**The options.**
+
+| option | values | what it does |
+|---|---|---|
+| Camera | **Far** (30 yd, 61 degrees, today's), Mid (26 yd, 58 degrees), Close (22 yd, 55 degrees) | sets the camera's distance and angle now; `C` locks back to that angle; the wheel still zooms freely from there |
+| Screen shake | **Full**, Low (half), Off | scales the impact shake of 13.9 (the kill moment's slow-down stays) |
+| Tips | **On**, Off | Off holds every first-time tip of 13.5 (none are marked seen, so turning them on again resumes) |
+| Loot beams | **On**, Off | Off removes the light columns of 13.7 and their minimap diamonds; labels stay |
+
+Defaults (bold) are today's behaviour, so nothing changes until the player chooses.
+
+**Rules.** Options never touch a save or a run; a missing or broken options file means defaults.
+The panel shows only while paused.
+
+*As built.* `options::Options` (resource) with `options_panel` drawing the card at the screen's
+right while paused; `CamRig::base_pitch` is the angle `C` locks to; `feel::impact`, `tips::tips`
+and `beams::loot_beams` read it. Encode/decode and cycling are unit-tested. The screenshot tour
+now also photographs the pause screen (`pause`). This settles 13.1's camera question: the owner
+picks Far, Mid or Close in game.

@@ -160,7 +160,18 @@ pub(super) fn loot_beams(
     >,
     items: Query<(&Transform, &GroundItem), Without<Beam>>,
     mut beams: Query<(Entity, &mut Beam, &mut Transform), Without<GroundItem>>,
+    (opts, beamed): (Res<super::options::Options>, Query<Entity, With<Beamed>>),
 ) {
+    // Beams off (VISION 13.12): none stand, and every drop is looked at again once they are on.
+    if !opts.beams {
+        for (e, _, _) in &beams {
+            commands.entity(e).despawn();
+        }
+        for e in &beamed {
+            commands.entity(e).remove::<Beamed>();
+        }
+        return;
+    }
     if fresh.is_empty() && beams.is_empty() {
         return;
     }

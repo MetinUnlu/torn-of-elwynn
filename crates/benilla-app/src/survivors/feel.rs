@@ -247,6 +247,7 @@ pub(super) fn impact(
     hero: Query<&Transform, (With<Hero>, Without<WorldCamera>)>,
     mut cams: Query<&mut Transform, With<WorldCamera>>,
     mut st: Local<ImpactState>,
+    opts: Res<super::options::Options>,
 ) {
     let dt = time.delta_secs().min(0.1);
     // The kill moment runs on real time, so a screen opened during it cannot leave the game slow.
@@ -304,7 +305,13 @@ pub(super) fn impact(
     if st.trauma <= 0.0 {
         return;
     }
+    // Local mod (VISION 13.12): the player's shake option (Full, Low, Off).
+    let k = opts.shake_scale();
+    if k <= 0.0 {
+        return;
+    }
     let (side, up, roll) = shake(st.trauma, time.elapsed_secs());
+    let (side, up, roll) = (side * k, up * k, roll * k);
     for mut cam in &mut cams {
         let (right, upward) = (cam.right(), cam.up());
         cam.translation += right * side + upward * up;

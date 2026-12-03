@@ -110,7 +110,8 @@ impl Auto {
 
 /// Local mod (VISION 13.6): the tour's town screens, after the usual town, gems, inventory, tree and
 /// loot shots, in order.
-const TOUR_TOWN: [&str; 8] = ["help", "collection", "merchant", "stash", "forge", "device", "townmap", "admin"];
+const TOUR_TOWN: [&str; 9] =
+    ["help", "collection", "merchant", "stash", "forge", "device", "townmap", "pause", "admin"];
 /// The tour's road steps, after the usual road shot.
 const TOUR_ROAD: [&str; 6] = ["bars", "danger", "banners", "roadmap", "boss", "slam"];
 
@@ -686,6 +687,8 @@ pub(super) fn drive(
                                 }
                                 "device" => next.set(Phase::Waypoint),
                                 "townmap" => next.set(Phase::WorldMap),
+                                // The pause screen with its Options card (VISION 13.12).
+                                "pause" => next.set(Phase::Paused),
                                 _ => next.set(Phase::Admin),
                             }
                             auto.wait = 0.0;
@@ -760,6 +763,15 @@ pub(super) fn drive(
                 auto.wait = 0.0;
             }
         }
+        Phase::Paused => {
+            if auto.wait > 1.2 {
+                auto.capture_once(&mut commands, "pause".into());
+            }
+            if auto.wait > 2.0 {
+                next.set(Phase::Playing);
+                auto.wait = 0.0;
+            }
+        }
         Phase::Admin => {
             if auto.wait > 1.2 {
                 auto.capture_once(&mut commands, "admin".into());
@@ -811,7 +823,6 @@ pub(super) fn drive(
                 auto.tour_t = 0.0;
             }
         }
-        _ => auto.wait = 0.0,
     }
 
     auto.log_t -= dt;

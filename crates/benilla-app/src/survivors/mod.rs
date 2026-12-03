@@ -13,6 +13,7 @@ mod boss_bar;
 mod boss_twists;
 mod collection;
 mod objectives;
+mod options;
 mod cards;
 mod combat;
 mod data;
@@ -265,6 +266,9 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(Update, beams::loot_beams.after(WorldStage::Input))
             // Local mod (VISION 13.11): drops arc out of the corpse and spread before they settle.
             .add_systems(Update, items::fly_loot.after(WorldStage::Input))
+            // Local mod (VISION 13.12): the Options card on the pause screen.
+            .init_resource::<options::Options>()
+            .add_systems(Update, options::options_panel)
             .add_systems(Update, enemies::foe_labels.after(WorldStage::Input))
             // Local mod (VISION 13.2): monster health bars.
             .add_systems(Update, foebars::foe_bars.after(WorldStage::Input))

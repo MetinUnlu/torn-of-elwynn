@@ -62,6 +62,12 @@ pub(super) struct HpFill;
 pub(super) struct ShieldFill;
 #[derive(Component)]
 pub(super) struct BannerText;
+
+/// Local mod (VISION 13.3): the banner's backing, and the trail lines under it.
+#[derive(Component)]
+pub(super) struct BannerBox;
+#[derive(Component)]
+pub(super) struct BannerTrail(pub usize);
 #[derive(Component)]
 pub(super) struct AbilityRow;
 #[derive(Component)]
@@ -589,15 +595,46 @@ pub(super) fn setup_hud(
                     ..default()
                 });
             });
+            // Local mod (VISION 13.3): the banner on a dark backing that hugs the text, and a trail
+            // of up to two overwritten banners under it (`feel::banner_trail`).
             root.spawn(Node {
                 position_type: PositionType::Absolute,
-                top: Val::Percent(22.0),
+                top: Val::Percent(17.0),
                 width: Val::Percent(100.0),
-                justify_content: JustifyContent::Center,
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: Val::Px(3.0),
                 ..default()
             })
             .with_children(|n| {
-                n.spawn((BannerText, centered(f, "", 30.0, GOLD)));
+                n.spawn((
+                    BannerBox,
+                    Node {
+                        display: Display::None,
+                        max_width: Val::Percent(60.0),
+                        padding: UiRect::axes(Val::Px(14.0), Val::Px(5.0)),
+                        border_radius: BorderRadius::all(Val::Px(5.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.02, 0.015, 0.01, 0.62)),
+                ))
+                .with_children(|b| {
+                    b.spawn((BannerText, centered(f, "", 22.0, GOLD)));
+                });
+                for k in 0..2 {
+                    n.spawn((
+                        BannerTrail(k),
+                        Node {
+                            display: Display::None,
+                            max_width: Val::Percent(50.0),
+                            padding: UiRect::axes(Val::Px(10.0), Val::Px(2.0)),
+                            border_radius: BorderRadius::all(Val::Px(4.0)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(0.02, 0.015, 0.01, 0.4)),
+                        centered(f, "", 15.0, GOLD),
+                    ));
+                }
             });
             // The hero's health as a nameplate (`CGNamePlateFrame`): the bar under the border that
             // caps it, the level in the border's seat; [`hero_plate`] sizes and seats it.

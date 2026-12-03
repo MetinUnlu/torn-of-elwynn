@@ -68,6 +68,40 @@ pub(super) struct WorldMap {
     /// saved to `mod-layouts/notes/<zone>.txt` as `road_wp` lines.
     pub notes: Vec<Vec3>,
     notes_stage: Option<usize>,
+    /// Local mod: the zone's own road while the owner's route stands in for it: `(stage, backup)`.
+    route_backup: Option<(usize, RoadBackup)>,
+    /// The last route action's result, shown on the map's status line.
+    route_msg: String,
+}
+
+/// What [`play_route`] replaces in a zone's layout, to put back.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct RoadBackup {
+    road_world: Vec<[f32; 2]>,
+    encounters: Vec<([f32; 2], usize)>,
+    boss_offset: Option<[f32; 2]>,
+}
+
+/// Local mod (VISION 8.7): make the drawn route (Bevy positions) the zone's road: the road runs
+/// through the points in order, the boss waits at the last one, and the curated encounters (placed
+/// along the old road) step aside. Returns what it replaced.
+pub(super) fn play_route(layout: &mut super::layout::ZoneLayout, notes: &[Vec3]) -> RoadBackup {
+    let backup = RoadBackup {
+        road_world: layout.road_world.clone(),
+        encounters: layout.encounters.clone(),
+        boss_offset: layout.boss_offset,
+    };
+    layout.road_world = notes.iter().map(|p| [-p.z, -p.x]).collect();
+    layout.encounters.clear();
+    layout.boss_offset = None;
+    backup
+}
+
+/// Put a zone's own road back.
+pub(super) fn restore_road(layout: &mut super::layout::ZoneLayout, b: RoadBackup) {
+    layout.road_world = b.road_world;
+    layout.encounters = b.encounters;
+    layout.boss_offset = b.boss_offset;
 }
 
 impl WorldMap {
@@ -129,6 +163,8 @@ pub(super) fn setup_world_map(mut commands: Commands, mut images: ResMut<Assets<
         next_draw: 0.0,
         notes: Vec::new(),
         notes_stage: None,
+        route_backup: None,
+        route_msg: String::new(),
     });
     commands
         .spawn((
@@ -417,7 +453,7 @@ pub(super) fn update_world_map(
                     }
                     t.spawn(hud::text_bundle(
                         f,
-                        "Wheel: zoom   Drag: pan   Right-click: route point   Backspace: undo   M / Esc: close",
+                        "Wheel: zoom   Drag: pan   Right-click: route point   Backspace: undo   Enter: play this route   Delete: zone's own road   M / Esc: close",
                         12.0,
                         hud::DIM_GREY,
                     ));
@@ -543,6 +579,8 @@ pub(super) fn route_notes(
     mut map: ResMut<WorldMap>,
     root: Query<Entity, With<WorldMapRoot>>,
     mut coords: Query<(Entity, &mut Text), With<WorldMapCoords>>,
+    mut layouts: ResMut<ZoneLayouts>,
+    mut run: ResMut<Run>,
 ) {
     let stage = selection.stage.min(data::MAPS.len() - 1);
     if map.notes_stage != Some(stage) {
@@ -576,6 +614,46 @@ pub(super) fn route_notes(
     if keys.just_pressed(KeyCode::Backspace) && map.notes.pop().is_some() {
         changed = true;
     }
+    // Local mod (VISION 8.7): try the drawn route as the road, no file editing; Delete undoes it.
+    let on_this_road = matches!(run.area, AreaMode::Road { .. }) && run.road_seeded;
+    if keys.just_pressed(KeyCode::Enter) {
+        let msg = if map.notes.len() < 2 {
+            "Draw at least two route points first (right-click).".to_string()
+        } else if let Some(layout) = layouts.by_map.get_mut(stage) {
+            let backup = play_route(layout, &map.notes);
+            // Keep the zone's own road from the first swap, so Delete always gets back to it.
+            if map.route_backup.as_ref().is_none_or(|(s, _)| *s != stage) {
+                map.route_backup = Some((stage, backup));
+            }
+            map.stage = None;
+            if on_this_road {
+                "Your route is set: it becomes the road the next time this map opens.".to_string()
+            } else {
+                "Your route is now this zone's road (this session). Open the map at the Map Device.".to_string()
+            }
+        } else {
+            "This zone has no layout to change.".to_string()
+        };
+        map.route_msg.clone_from(&msg);
+        run.banner = Some((msg, 4.0));
+    }
+    if keys.just_pressed(KeyCode::Delete) {
+        let msg = match map.route_backup.take() {
+            Some((s, backup)) if s == stage => {
+                if let Some(layout) = layouts.by_map.get_mut(stage) {
+                    restore_road(layout, backup);
+                }
+                map.stage = None;
+                "The zone's own road is back.".to_string()
+            }
+            other => {
+                map.route_backup = other;
+                "This zone is already on its own road.".to_string()
+            }
+        };
+        map.route_msg.clone_from(&msg);
+        run.banner = Some((msg, 3.0));
+    }
     if changed {
         map.next_draw = 0.0;
         let path = notes_path(stage);
@@ -597,6 +675,8 @@ pub(super) fn route_notes(
         ),
         None => format!("Route points: {}", map.notes.len()),
     };
+    let line = if map.route_msg.is_empty() { line } else { format!("{line}
+{}", map.route_msg) };
     match coords.single_mut() {
         Ok((_, mut text)) => {
             if **text != line {
@@ -685,6 +765,23 @@ mod tests {
         let a = to_px(tx0, ty0, pts[0]);
         let b = to_px(tx0, ty0, pts[1]);
         assert!(b.x > a.x, "the Redridge end lies east of Goldshire");
+    }
+
+    #[test]
+    fn a_drawn_route_becomes_the_road_and_comes_back() {
+        let mut layout = super::super::layout::ZoneLayout::default();
+        layout.road_world = vec![[0.0, 0.0], [100.0, 0.0]];
+        layout.encounters = vec![([5.0, 5.0], 4)];
+        layout.boss_offset = Some([120.0, 0.0]);
+        let notes = [Vec3::new(-20.0, 0.0, -10.0), Vec3::new(-40.0, 0.0, -90.0)];
+        let backup = play_route(&mut layout, &notes);
+        assert_eq!(layout.road_world, vec![[10.0, 20.0], [90.0, 40.0]], "WoW x = -z, WoW y = -x");
+        assert!(layout.encounters.is_empty() && layout.boss_offset.is_none());
+        let center = [0.0, 0.0, 5.0];
+        assert_eq!(layout.effective_boss_world(center), [90.0, 40.0, 5.0], "the boss waits at the end");
+        restore_road(&mut layout, backup);
+        assert_eq!(layout.road_world, vec![[0.0, 0.0], [100.0, 0.0]]);
+        assert_eq!(layout.encounters.len(), 1);
     }
 
     #[test]

@@ -377,6 +377,12 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 69. **Tree untangled** (`tree::route_through`, `tree::untangle`): no link is drawn across a node and
     no two links cross (both unit-tested; `dump_tree_layout` is an ignored test that writes the
     layout for offline drawing with `SURVIVORS_TREE_DUMP=<file>`).
+70. **Play my route** (`worldmap::play_route`, VISION 8.7): Enter on the `M` map makes the drawn route
+    the zone's road for the session (boss at its end), Delete restores the zone's own road.
+71. **Feel pass** (VISION ch. 13, an expert review): monster health bars with a trailing chip
+    (`foebars.rs`), banners on a dark backing with a trail of overwritten ones, and a red danger
+    vignette below 35% health plus a flash on hits of 12%+ (`feel.rs`). Unit-tested; not seen in
+    a window yet.
 
 ## Known issues / not verified
 

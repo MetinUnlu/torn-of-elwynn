@@ -371,6 +371,14 @@ same line the layout files use for roads, so a proposed route can be pasted into
 the zone's map opens. The cursor's WoW coordinates show bottom-left. Unit test: pixel, screen and
 text round trips.
 
+**Play my route (2026-12-03).** No file editing needed to try a route: **Enter** on the map makes
+the drawn points this zone's road for the session (`worldmap::play_route`): the road runs through
+them in order, the boss waits at the last one, and the curated encounters placed along the old road
+step aside. The map redraws with the new road. If the hero is already on this map's road, the
+route takes over the next time the map opens. **Delete** puts the zone's own road back
+(`restore_road`). The result shows on the map's status line. To keep a route for good, paste the
+notes file's `road_wp` lines into the zone's layout file as before.
+
 ### 8.8 Items 2.0: PoE-style Prefixes, Suffixes and Tiers  **[building]** (affixes and tiers shipped)
 
 **Why.** Today an item is "one implicit plus N random stats". PoE's itemisation is satisfying because
@@ -1207,3 +1215,75 @@ roughly doubles a set's speed without making the own-class drops pointless.
 
 **Not yet.** Choosing which piece to receive (a fair price would be three pieces), and
 transmuting stash items without moving them to the bag.
+
+## 13. An expert review (2026-12-03): feel, clarity, onboarding
+
+The game now has more systems than most indie ARPGs: maps in cycles, objectives, twists, a
+Pinnacle, three orbs, a bench, gem quality, sets, a 1,500-node tree, a Collection. This chapter
+steps back and reviews it through five lenses, using the auto-run screenshots and the code. The
+rule for the work that follows: **depth is done; now make what exists readable, felt and learnable.**
+
+### 13.1 Findings by lens
+
+**Game designer (the loop).** The loop is right (town -> map -> packs -> boss -> loot -> craft ->
+harder map) and every layer has a reason. The risk has moved from "too shallow" to "too much to
+learn at once": a new character meets gold, three orbs, gems with quality, sockets, triggers,
+the bench, sets, objectives and the atlas within an hour, with nothing in the game saying which
+matters now. PoE survives this with a wiki; two brothers playing locally will not open one.
+
+**UX designer (feedback and clarity).**
+- *A monster's health is invisible.* Only the hero and the road boss have bars. In an ARPG the
+  player reads the pack by its bars: which one is nearly dead, whether a hit landed, whether the
+  champion is worth the time. Without them, damage feels like guesswork.
+- *Messages overwrite each other.* `Run::banner` holds one message; a boss kill, its unique drop
+  and the objective result arrive within a second, and the earlier ones vanish unread.
+- *The banner covers the fight.* 30 px gold text with no backing, full width, a fifth of the way
+  down the screen: over Westfall's yellow grass it is both hard to read and in the way.
+- *Danger is silent.* Losing half the health bar to one hit looks the same as a scratch; low
+  health has no warning outside the small bar under the hero.
+
+**Visual artist (the picture).** The default camera sits 30 yd away at 61 degrees: the hero is
+about 40 px tall at 1080p, and grey wolves on gold Westfall grass read as texture. ARPGs frame the
+hero at roughly a tenth of the screen height with a slightly lower angle. (Zoom already exists;
+the default is the decision. Proposed: 24 yd at 56 degrees, for the owner to try before it is
+changed, see 13.3.) The town and road shots show strong WoW art; the UI on top of it is plain
+text with `|` separators and no backing, which looks unfinished next to the art.
+
+**Game methodology (how we know).** Almost everything since item 40 is "unit-tested, not seen in
+a window". Unit tests prove rules, not feel. One approved auto run that visits every screen and
+saves a picture of each would verify a dozen features at once (13.6).
+
+### 13.2 Monster health bars  **[shipped, first version]** (`foebars.rs`)
+- A bar appears over a monster **the first time it takes damage** (a sleeping pack shows none, so
+  the road stays clean) and goes when it dies. 46 x 5 px, dark backing, red fill.
+- A **trailing white "chip"** shows the last hit: it sits at the old value for 0.25 s, then slides
+  down to the new one. Big hits read as big without numbers.
+- Champions' bars have a blue edge, elites and bosses an orange one, matching their labels.
+  The road's area boss keeps its big top bar and gets no small one.
+- At most 40 bars (nearest first); off-screen ones hide. Placed just under the name label.
+
+### 13.3 Banners that do not get lost  **[shipped, first version]** (`feel::banner_trail`)
+- The current message keeps its place but drops to 22 px on a dark backing that hugs the text.
+- When a new message replaces one still on screen, the old one moves into a **trail** of up to two
+  smaller, dimmer lines under it for 3 s. Nothing important is overwritten unread, and nothing
+  changes for the systems that wait for a free banner.
+- Camera (proposal, not built): default 24 yd and 56 degrees. One constant each in `hero.rs`.
+
+### 13.4 Danger you can feel  **[shipped, first version]** (`feel::danger_vignette`)
+- **Low-health vignette.** Below 35% health a red edge closes in from the screen's borders,
+  stronger as health falls, pulsing faster below 20%. Not in town.
+- **Heavy-hit flash.** A hit that takes 12% of maximum health or more flashes the edge red for
+  0.35 s, so a boss slam is felt even when the hero survives it comfortably.
+
+### 13.5 First-time tips (progressive disclosure)  **[designed]**
+Each system explains itself the first time it matters, once per player (a shared
+`survivors-tips.txt`): the first orb ("Orbs pay for Smith Argus's crafts instead of gold"), the
+first gem, the first set piece, the first unspent passive point ("P opens the tree"), the first
+death, the first Map Device visit, the first unique. One line in a tip box above the hotbar for
+eight seconds with a key hint; never more than one tip at a time, and none during a boss fight.
+
+### 13.6 The screenshot tour  **[designed]**
+`WOW_SURVIVORS_TOUR=1` makes auto mode open, photograph and close every screen in turn (character,
+tree, zone map, Map Device, forge, shops, Collection, potion belt tooltip) and a staged fight (a
+pack with bars, a low-health moment, a slam). One run, with the owner's OK, then verifies the UI
+of chapters 8-13 from the pictures.

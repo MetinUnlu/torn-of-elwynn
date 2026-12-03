@@ -101,6 +101,13 @@ character** from the pause menu shows the new start; old saves keep their skills
     green set block should show 4/4 with both bonuses lit, and the stats panel should jump. Check
     the hero's look in the set's armour (cloth, leather, mail or plate). Transmute: with two other
     classes' pieces in the bag, put one on Smith Argus's anvil and press the green button.
+21. **Play my route**: on the `M` map, right-click a few points along a path, press Enter, close the
+    map, recall (`T`) and open that map again at the Map Device: the road should follow your points.
+    Delete on the map puts the old road back.
+22. **Feel pass**: hit a pack: each monster you hit gets a small red bar with a white chip that
+    slides down. Get below a third of your health: the screen's edges turn red and pulse. Kill a
+    boss: its banner, the drop banner and the objective result should all stay readable, the older
+    ones as smaller lines under the newest.
 
 What to watch for: the forge window is now 1010 px wide (three columns); check it fits your
 screen. The Burrow hides the boss with `Visibility::Hidden`; if the boss model still shows, it

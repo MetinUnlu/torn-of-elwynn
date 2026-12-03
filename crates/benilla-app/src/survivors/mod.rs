@@ -16,6 +16,8 @@ mod cards;
 mod combat;
 mod data;
 mod enemies;
+mod feel;
+mod foebars;
 mod fill;
 mod gems;
 mod grade;
@@ -255,6 +257,10 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(Update, save::autosave.after(hud::keys))
             .add_systems(Update, items::loot_labels.after(WorldStage::Input))
             .add_systems(Update, enemies::foe_labels.after(WorldStage::Input))
+            // Local mod (VISION 13.2): monster health bars.
+            .add_systems(Update, foebars::foe_bars.after(WorldStage::Input))
+            // Local mod (VISION 13.3-13.4): the banner trail and the danger vignette.
+            .add_systems(Update, (feel::banner_trail.after(hud::refresh_hud), feel::danger_vignette))
             .add_systems(
                 Update,
                 (combat::target_marker, combat::slot_flash).after(WorldStage::Input),

@@ -2,11 +2,20 @@
 //! replaces one still on screen, the old one steps into a trail of two smaller lines under it for a
 //! few seconds. And danger is felt: a red vignette closes in below 35% health (pulsing faster
 //! below 20%), and a hit worth 12% of maximum health or more flashes the screen's edge.
+//!
+//! Impact (§13.9): big hits, slams landing nearby and leaders dying shake the camera (the trauma
+//! model: trauma squared, smooth curves, quick drain), and the road boss's death plays a short
+//! slow-motion "kill moment".
 
 use bevy::prelude::*;
 
+use benilla_world::view::WorldCamera;
+
+use super::enemies::Enemy;
 use super::fill::FillMaterial;
+use super::hero::Hero;
 use super::hud::{BannerBox, BannerText, BannerTrail};
+use super::units::flat;
 use super::{AreaMode, Phase, Run};
 
 /// How long an overwritten banner stays in the trail, and how many lines the trail keeps.
@@ -154,9 +163,191 @@ pub(super) fn danger_vignette(
     }
 }
 
+/// Local mod (VISION 13.9): every shake scales by this; 0 turns shaking off.
+const SHAKE_SCALE: f32 = 1.0;
+/// Trauma drained per second, and the shake's reach at full trauma (yards, yards, degrees).
+const TRAUMA_DRAIN: f32 = 1.4;
+const SHAKE_SIDE: f32 = 0.35;
+const SHAKE_UP: f32 = 0.25;
+const SHAKE_ROLL_DEG: f32 = 0.8;
+/// A slam landing farther than this from the hero does not shake.
+const SLAM_REACH: f32 = 14.0;
+/// Trauma for an elite leader or called boss dying, and for the road boss.
+const LEADER_TRAUMA: f32 = 0.30;
+const ROAD_BOSS_TRAUMA: f32 = 0.80;
+/// The kill moment: game speed, how long it holds (real seconds), and the ease back to full.
+const SLOW_SPEED: f32 = 0.3;
+const SLOW_HOLD: f32 = 0.35;
+const SLOW_EASE: f32 = 0.45;
+
+/// Trauma from a hit taking `share` of maximum health: none under [`HEAVY_HIT`], 0.30 there, rising
+/// to 0.70 at 40%.
+pub(super) fn hit_trauma(share: f32) -> f32 {
+    if share < HEAVY_HIT {
+        return 0.0;
+    }
+    0.30 + ((share - HEAVY_HIT) / (0.40 - HEAVY_HIT)).clamp(0.0, 1.0) * 0.40
+}
+
+/// Trauma from a slam landing `dist` yards from the hero, hit or dodged.
+pub(super) fn slam_trauma(dist: f32) -> f32 {
+    if dist > SLAM_REACH {
+        return 0.0;
+    }
+    0.55 - 0.30 * (dist / SLAM_REACH)
+}
+
+/// The shake at `trauma`, `t` seconds in: sideways and up offsets in yards, roll in radians. Sums
+/// of sines at unrelated rates (about 4-5 a second), so it is smooth, never per-frame jitter.
+pub(super) fn shake(trauma: f32, t: f32) -> (f32, f32, f32) {
+    let s = trauma.clamp(0.0, 1.0).powi(2) * SHAKE_SCALE;
+    let wave = |a: f32, b: f32, p: f32| 0.6 * (t * a + p).sin() + 0.4 * (t * b + p * 1.7).sin();
+    (
+        s * SHAKE_SIDE * wave(27.0, 41.3, 0.0),
+        s * SHAKE_UP * wave(31.7, 23.9, 1.3),
+        s * SHAKE_ROLL_DEG.to_radians() * wave(19.3, 35.1, 2.6),
+    )
+}
+
+/// Game speed `since` real seconds after the road boss died: held low, then eased back to 1.
+pub(super) fn kill_moment_speed(since: f32) -> f32 {
+    if since < SLOW_HOLD {
+        return SLOW_SPEED;
+    }
+    // Exactly full speed at the end, so the moment always finishes despite rounding.
+    if since >= SLOW_HOLD + SLOW_EASE {
+        return 1.0;
+    }
+    let t = ((since - SLOW_HOLD) / SLOW_EASE).clamp(0.0, 1.0);
+    SLOW_SPEED + (1.0 - SLOW_SPEED) * t * t * (3.0 - 2.0 * t)
+}
+
+/// What [`impact`] remembers between frames.
+#[derive(Default)]
+pub(super) struct ImpactState {
+    trauma: f32,
+    prev_hp: Option<f32>,
+    /// Monsters mid wind-up last frame.
+    windups: Vec<Entity>,
+    /// Elite leaders and called bosses alive last frame.
+    leaders: Vec<Entity>,
+    slain: bool,
+    /// Real seconds into the kill moment.
+    slow: Option<f32>,
+}
+
+/// Adds trauma for the frame's big events, shakes the placed camera, and runs the kill moment.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub(super) fn impact(
+    time: Res<Time<Real>>,
+    phase: Res<State<Phase>>,
+    run: Res<Run>,
+    mut virt: ResMut<Time<Virtual>>,
+    foes: Query<(Entity, &Transform, &Enemy), Without<WorldCamera>>,
+    hero: Query<&Transform, (With<Hero>, Without<WorldCamera>)>,
+    mut cams: Query<&mut Transform, With<WorldCamera>>,
+    mut st: Local<ImpactState>,
+) {
+    let dt = time.delta_secs().min(0.1);
+    // The kill moment runs on real time, so a screen opened during it cannot leave the game slow.
+    if let Some(since) = st.slow.as_mut() {
+        *since += dt;
+        let speed = kill_moment_speed(*since);
+        virt.set_relative_speed(speed);
+        if speed >= 1.0 {
+            st.slow = None;
+        }
+    }
+    let playing = *phase.get() == Phase::Playing && matches!(run.area, AreaMode::Road { .. });
+    let max_hp = run.stats().max_hp.max(1.0);
+    let mut add = 0.0;
+    if let Some(prev) = st.prev_hp {
+        if playing && prev > run.hp {
+            add += hit_trauma((prev - run.hp) / max_hp);
+        }
+    }
+    st.prev_hp = Some(run.hp);
+    let at = hero.single().ok().map(|t| t.translation);
+    let (mut windups, mut leaders) = (Vec::new(), Vec::new());
+    for (e, tf, en) in &foes {
+        if en.boss && !en.area_boss {
+            if !en.dead {
+                leaders.push(e);
+            } else if st.leaders.contains(&e) {
+                add += LEADER_TRAUMA;
+            }
+        }
+        if en.dead {
+            continue;
+        }
+        if en.windup_t > 0.0 {
+            windups.push(e);
+        } else if st.windups.contains(&e) {
+            if let Some(at) = at {
+                add += slam_trauma(flat(tf.translation - at).length());
+            }
+        }
+    }
+    st.windups = windups;
+    st.leaders = leaders;
+    if run.road_boss_slain && !st.slain && playing {
+        add += ROAD_BOSS_TRAUMA;
+        st.slow = Some(0.0);
+        virt.set_relative_speed(SLOW_SPEED);
+    }
+    st.slain = run.road_boss_slain;
+    if !playing {
+        st.trauma = 0.0;
+        return;
+    }
+    st.trauma = ((st.trauma + add).min(1.0) - TRAUMA_DRAIN * dt).max(0.0);
+    if st.trauma <= 0.0 {
+        return;
+    }
+    let (side, up, roll) = shake(st.trauma, time.elapsed_secs());
+    for mut cam in &mut cams {
+        let (right, upward) = (cam.right(), cam.up());
+        cam.translation += right * side + upward * up;
+        cam.rotate_local_z(roll);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn impact_scales_with_the_event_and_settles() {
+        assert_eq!(hit_trauma(0.08), 0.0, "a scratch does not shake");
+        assert!((hit_trauma(HEAVY_HIT) - 0.30).abs() < 1e-5);
+        assert!((hit_trauma(0.40) - 0.70).abs() < 1e-5);
+        assert!((hit_trauma(0.90) - 0.70).abs() < 1e-5);
+        assert!((slam_trauma(0.0) - 0.55).abs() < 1e-5);
+        assert!((slam_trauma(SLAM_REACH) - 0.25).abs() < 1e-5);
+        assert_eq!(slam_trauma(SLAM_REACH + 1.0), 0.0);
+        assert_eq!(shake(0.0, 3.3), (0.0, 0.0, 0.0));
+        for i in 0..200 {
+            let (x, y, r) = shake(1.0, i as f32 * 0.013);
+            assert!(x.abs() <= SHAKE_SIDE + 1e-5 && y.abs() <= SHAKE_UP + 1e-5);
+            assert!(r.abs() <= SHAKE_ROLL_DEG.to_radians() + 1e-5);
+        }
+        // Small trauma barely moves the camera: the shake is trauma squared.
+        let (x, _, _) = shake(0.3, 0.05);
+        assert!(x.abs() <= 0.09 * SHAKE_SIDE + 1e-5);
+    }
+
+    #[test]
+    fn the_kill_moment_holds_then_eases_back_to_full_speed() {
+        assert_eq!(kill_moment_speed(0.0), SLOW_SPEED);
+        assert_eq!(kill_moment_speed(SLOW_HOLD * 0.9), SLOW_SPEED);
+        let mut last = SLOW_SPEED;
+        for i in 0..100 {
+            let v = kill_moment_speed(SLOW_HOLD + i as f32 * 0.01);
+            assert!(v >= last - 1e-6);
+            last = v;
+        }
+        assert_eq!(kill_moment_speed(SLOW_HOLD + SLOW_EASE), 1.0);
+    }
 
     #[test]
     fn overwritten_banners_join_the_trail_and_expired_ones_do_not() {

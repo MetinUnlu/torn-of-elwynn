@@ -122,6 +122,9 @@ character** from the pause menu shows the new start; old saves keep their skills
 26. **Header plate**: the top-centre header now sits on a dark plate with a thin gold edge: the zone
     and tier big, then the map's modifiers, the area level / packs / boss distance, and the
     objective in smaller coloured lines. Check the `·` dots draw (not boxes) and that it reads well.
+27. **Impact**: take a big hit or stand near a boss slam: the camera should shake briefly (smooth,
+    not jittery). Kill a map's end boss: the game should drop to slow motion for under a second
+    and ease back. Too much? `SHAKE_SCALE` in `feel.rs` (0 turns shake off).
 
 What to watch for: the forge window is now 1010 px wide (three columns); check it fits your
 screen. The Burrow hides the boss with `Visibility::Hidden`; if the boss model still shows, it

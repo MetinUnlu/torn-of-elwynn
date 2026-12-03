@@ -399,6 +399,9 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 75. **Header plate** (`hud.rs` `HeaderParts`/`HeaderPart`, VISION 13.8): the top-centre header sits on
     a dark gold-edged plate; zone and tier big, then modifiers (orange), status (area level, packs,
     boss distance; green once the boss dies) and the objective in smaller lines, `·` not `|`.
+76. **Impact** (`feel::impact`, VISION 13.9): trauma-model camera shake on hits of 12%+ health,
+    slams landing within 14 yd, and leaders dying; the road boss's death adds a 0.8 s slow-motion
+    kill moment (`Time<Virtual>` relative speed, on real time). `SHAKE_SCALE = 0` turns shake off.
 
 ## Known issues / not verified
 

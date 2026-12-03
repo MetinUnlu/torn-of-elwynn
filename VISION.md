@@ -1389,3 +1389,44 @@ tier, modifiers, status and objective in their own size and colour, filled from 
 `header_span` (unit-tested). The plate is the header column's own node, so the level, kills and gold
 line sits inside it too. Not seen in a window yet: if the middle dot is missing from the WoW font
 it shows as a box, and the fix is one string.
+
+### 13.9 Impact: screen shake and the kill moment  **[shipped, first version]** (`feel::impact`)
+
+**Why.** 13.4 made danger visible; impact still has no weight. A boss slam that lands beside the
+hero, a 30% hit, the road boss finally falling: all three look like any other frame. Action games
+sell weight with two cheap tools, both used sparingly: a short **camera shake** for force, and a
+brief **slow-down** for a moment that matters. Overused, both are noise; tied to a handful of big
+events, they make those events land.
+
+**Shake model** (the "trauma" model from Squirrel Eiserloh's GDC talk on camera juice):
+- A trauma value from 0 to 1. Events add to it (capped at 1); it drains at 1.4 per second.
+- The shake is trauma squared, so small events barely register and big ones clearly do.
+- It moves the camera up to 0.35 yd sideways and 0.25 yd up/down and rolls it up to 0.8 degrees,
+  along smooth curves (sums of sines at unrelated rates, about 4-5 shakes a second), never random
+  per-frame jitter, which reads as a bug.
+- Only while playing on a road; never in town, menus or modal screens.
+
+**What shakes, and how hard** (added trauma):
+
+| event | trauma |
+|---|---|
+| a hit taking 12% of maximum health | 0.30, rising to 0.70 for a 40% hit |
+| a slam landing within 14 yd (hit or dodged: the ground shakes) | 0.25 at 14 yd to 0.55 at the hero's feet |
+| an elite leader or called boss dies | 0.30 |
+| the road boss dies | 0.80, and the kill moment |
+
+**The kill moment.** When the road boss dies, the game runs at 30% speed for 0.35 s of real time,
+then eases back to full speed over the next 0.45 s. The death animation, the loot burst and the
+banner all play inside it. Only for the road boss (once per map), so it stays special.
+
+**Rules.** The shake is added after the camera is placed each frame and never fed back, so it
+cannot drift the camera. The slow-down uses the game clock's speed only, so pausing still pauses
+and a screen opened during it does not stay slow. One constant, `SHAKE_SCALE`, scales all shake
+(0 turns it off) for players who dislike it.
+
+*As built.* `feel::impact` runs right after `hero::place_camera` inside the input stage, so health
+bars and labels project from the shaken view. Slams are detected as a wind-up running out, leaders
+as an elite or called boss turning dead, the road boss by `Run::road_boss_slain` turning true.
+The curves are unit-tested (hit and slam trauma, bounded smooth shake, the kill moment ending at
+exactly full speed); the feel itself needs a window. Tuning knobs at the top of the impact block in
+`feel.rs`. Also in this pass: the `H` card gained `G` (colour grading) and the map's Enter.

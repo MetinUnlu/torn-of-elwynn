@@ -268,6 +268,9 @@ impl Plugin for SurvivorsPlugin {
             .add_systems(Update, foebars::foe_bars.after(WorldStage::Input))
             // Local mod (VISION 13.3-13.4): the banner trail and the danger vignette.
             .add_systems(Update, (feel::banner_trail.after(hud::refresh_hud), feel::danger_vignette))
+            // Local mod (VISION 13.9): shake on the placed camera, inside the input stage so labels
+            // and bars project from the shaken view.
+            .add_systems(Update, feel::impact.in_set(WorldStage::Input).after(hero::place_camera))
             .add_systems(
                 Update,
                 (combat::target_marker, combat::slot_flash).after(WorldStage::Input),

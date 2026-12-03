@@ -111,6 +111,10 @@ character** from the pause menu shows the new start; old saves keep their skills
 23. **First-time tips**: a new character in Goldshire should get the town tip, then the road keys
     on the first map, the passive-point tip at level 2, and so on, one at a time. Delete
     `benilla-config\survivors-tips.txt` to see them all again.
+24. **The screenshot tour** (the quickest check of everything above): run `.\tour-mod.ps1` from the
+    repo root when you can leave the PC alone for about four minutes. It plays a Mage by itself in a
+    throwaway copy of your settings, photographs every screen and a staged fight, and opens the
+    folder of pictures. Send the AI that folder's path and it can check items 9-23 from them.
 
 What to watch for: the forge window is now 1010 px wide (three columns); check it fits your
 screen. The Burrow hides the boss with `Visibility::Hidden`; if the boss model still shows, it

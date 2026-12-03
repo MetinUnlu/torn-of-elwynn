@@ -4,6 +4,11 @@
 //! saves a screenshot every few seconds, which needs no window focus. A `:idle`, `:all` or `:late`
 //! suffix on the class name changes the run, as the fields below say. `WOW_SURVIVORS_MAP=<index or
 //! name>` picks the battleground.
+//!
+//! Local mod (VISION.md §13.6): `WOW_SURVIVORS_TOUR=1` adds the screenshot tour. After the usual town
+//! shots it opens, photographs and closes every other screen (`TOUR_TOWN`), then on the road stages a
+//! fight (`TOUR_ROAD`): health bars on a hurt pack, a low-health moment, a burst of banners, the zone
+//! map, a called boss and its slam. Each picture is named for its step; the log says when it is done.
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
@@ -31,6 +36,13 @@ pub(super) struct Auto {
     loot_dropped: bool,
     /// Local mod: the boss test's boss has been called.
     boss_called: bool,
+    /// Local mod (VISION 13.6): the screenshot tour is on; its step clock; the health and god mode
+    /// to put back after the staged low-health moment; banners staged so far; whether it is done.
+    tour: bool,
+    tour_t: f32,
+    tour_save: Option<(f32, bool)>,
+    tour_banner: u8,
+    tour_done: bool,
     class: usize,
     /// An index into [`data::MAPS`].
     map: usize,
@@ -75,6 +87,131 @@ impl Auto {
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk(path));
         self.seen.push(name);
+    }
+
+    fn saw(&self, name: &str) -> bool {
+        self.seen.iter().any(|s| s == name)
+    }
+
+    /// A tour step's picture; the step clock starts over.
+    fn tour_shot(&mut self, commands: &mut Commands, name: &str) {
+        info!("survivors auto: tour {name}");
+        self.capture_once(commands, name.into());
+        self.tour_t = 0.0;
+    }
+
+    /// A tour step that could not be staged in time: noted, and the tour moves on.
+    fn tour_skip(&mut self, name: &str) {
+        info!("survivors auto: tour skipped {name}");
+        self.seen.push(name.into());
+        self.tour_t = 0.0;
+    }
+}
+
+/// Local mod (VISION 13.6): the tour's town screens, after the usual town, gems, inventory, tree and
+/// loot shots, in order.
+const TOUR_TOWN: [&str; 8] = ["help", "collection", "merchant", "stash", "forge", "device", "townmap", "admin"];
+/// The tour's road steps, after the usual road shot.
+const TOUR_ROAD: [&str; 6] = ["bars", "danger", "banners", "roadmap", "boss", "slam"];
+
+/// The first step of `steps` not yet seen.
+fn next_tour_step(seen: &[String], steps: &[&'static str]) -> Option<&'static str> {
+    steps.iter().copied().find(|s| !seen.iter().any(|x| x == s))
+}
+
+/// Local mod (VISION 13.6): the road half of the tour, a staged fight, one step at a time.
+fn tour_road(
+    auto: &mut Auto,
+    commands: &mut Commands,
+    run: &mut Run,
+    enemies: &Query<&Enemy>,
+    spawner: &mut super::enemies::Spawner,
+    next: &mut NextState<Phase>,
+    dt: f32,
+) {
+    if !auto.saw("road") {
+        return;
+    }
+    auto.tour_t += dt;
+    // The low-health moment is undone half a second after its picture, never in the same frame.
+    if auto.tour_save.is_some() && auto.saw("danger") {
+        if auto.tour_t > 0.5 {
+            if let Some((hp, god)) = auto.tour_save.take() {
+                run.hp = hp.max(run.hp);
+                run.god_mode = god;
+            }
+        }
+        return;
+    }
+    let Some(step) = next_tour_step(&auto.seen, &TOUR_ROAD) else {
+        if !auto.tour_done {
+            auto.tour_done = true;
+            info!("survivors auto: tour done, {} pictures: {}", auto.seen.len(), auto.seen.join(" "));
+        }
+        return;
+    };
+    let t = auto.tour_t;
+    match step {
+        "bars" => {
+            let hurt = enemies.iter().filter(|e| !e.dead && e.hp < e.max_hp).count();
+            if hurt >= 3 || (hurt >= 1 && t > 30.0) {
+                auto.tour_shot(commands, step);
+            } else if t > 90.0 {
+                auto.tour_skip(step);
+            }
+        }
+        "danger" => {
+            if auto.tour_save.is_none() && t > 2.0 {
+                // God mode holds the hero up while the screen shows how low health looks.
+                auto.tour_save = Some((run.hp, run.god_mode));
+                run.god_mode = true;
+                run.hp = run.stats().max_hp * 0.15;
+            } else if auto.tour_save.is_some() && t > 2.9 {
+                auto.tour_shot(commands, step);
+            }
+        }
+        "banners" => {
+            const LINES: [&str; 3] = [
+                "Hogger slain!",
+                "A unique drops: Thunderfury, Blessed Blade of the Windseeker!",
+                "Objective complete: +1 Orb of Imbuing and 120 gold",
+            ];
+            let k = auto.tour_banner as usize;
+            if k < LINES.len() && t > 1.0 + 0.4 * k as f32 {
+                run.banner = Some((LINES[k].to_string(), 3.0));
+                auto.tour_banner += 1;
+            } else if k == LINES.len() && t > 2.4 {
+                auto.tour_shot(commands, step);
+            }
+        }
+        "roadmap" => {
+            if t > 1.5 {
+                next.set(Phase::WorldMap);
+            }
+        }
+        "boss" => {
+            if !auto.boss_called {
+                auto.boss_called = true;
+                spawner.request_boss();
+                auto.tour_t = 0.0;
+                info!("survivors auto: tour calls a boss");
+                return;
+            }
+            let near = enemies.iter().any(|e| e.boss && !e.area_boss && !e.dead && e.aggro);
+            if near && t > 3.0 {
+                auto.tour_shot(commands, step);
+            } else if t > 25.0 {
+                auto.tour_skip(step);
+            }
+        }
+        _ => {
+            // The slam: a boss or elite mid wind-up, its ring on the ground.
+            if enemies.iter().any(|e| !e.dead && e.windup_t > 0.25) {
+                auto.tour_shot(commands, step);
+            } else if t > 40.0 {
+                auto.tour_skip(step);
+            }
+        }
     }
 }
 
@@ -132,6 +269,11 @@ pub(super) fn from_env() -> Option<Auto> {
         wiggle_t: 0.0,
         loot_dropped: false,
         boss_called: false,
+        tour: crate::webenv::var("WOW_SURVIVORS_TOUR").is_some(),
+        tour_t: 0.0,
+        tour_save: None,
+        tour_banner: 0,
+        tour_done: false,
     })
 }
 
@@ -321,6 +463,14 @@ pub(super) fn drive(
     collision: benilla_world::collision::WorldCollision,
     mut heroes: Query<(&mut Transform, &mut Hero)>,
     enemies: Query<&Enemy>,
+    // Local mod (VISION 13.6): what the screenshot tour opens and calls.
+    mut tour_res: (
+        ResMut<super::help::HelpState>,
+        ResMut<super::collection::CollectionState>,
+        ResMut<super::forge::ForgeState>,
+        ResMut<super::town::MerchantStock>,
+        ResMut<super::enemies::Spawner>,
+    ),
 ) {
     let dt = time.delta_secs();
     auto.wait += dt;
@@ -402,6 +552,24 @@ pub(super) fn drive(
         // 180-Node Passive Skill Tree, and 68-Pack Elwynn Highway combat.
         Phase::Playing => {
             if matches!(run.area, AreaMode::Town) {
+                // Local mod (VISION 13.6): a tour card stays up 0.6 s past its picture, then closes.
+                if auto.tour {
+                    let (help, coll, ..) = &mut tour_res;
+                    for (open, name) in [(&mut help.0, "help"), (&mut coll.0, "collection")] {
+                        if *open && auto.seen.iter().any(|s| s == name) {
+                            if auto.wait > 0.6 {
+                                *open = false;
+                                auto.wait = 0.0;
+                            }
+                            return;
+                        }
+                    }
+                }
+                let tour_step = if auto.tour && auto.saw("loot") {
+                    next_tour_step(&auto.seen, &TOUR_TOWN)
+                } else {
+                    None
+                };
                 if auto.wait > 2.2 && !auto.seen.iter().any(|s| s == "town") {
                     auto.capture_once(&mut commands, "town".into());
                 } else if auto.wait > 3.5 && !auto.seen.iter().any(|s| s == "gems") {
@@ -466,7 +634,66 @@ pub(super) fn drive(
                     } else if auto.wait > 1.5 {
                         auto.capture_once(&mut commands, "loot".into());
                     }
+                } else if let Some(step) = tour_step {
+                    let (help, coll, forge, merchant, _) = &mut tour_res;
+                    match step {
+                        "help" | "collection" => {
+                            let open = if step == "help" { &mut help.0 } else { &mut coll.0 };
+                            if !*open {
+                                if auto.wait > 1.0 {
+                                    *open = true;
+                                    auto.wait = 0.0;
+                                }
+                            } else if auto.wait > 1.2 {
+                                info!("survivors auto: tour {step}");
+                                auto.capture_once(&mut commands, step.into());
+                                auto.wait = 0.0;
+                            }
+                        }
+                        _ if auto.wait > 1.0 => {
+                            info!("survivors auto: tour {step}");
+                            match step {
+                                "merchant" => {
+                                    merchant.ensure_stocked(&mut rng, &run);
+                                    next.set(Phase::Merchant);
+                                }
+                                "stash" => next.set(Phase::Stash),
+                                "forge" => {
+                                    // A Rare on the anvil, so the crafts and the bench show.
+                                    let pick = |run: &Run| {
+                                        run.inv.bag.iter().position(|s| {
+                                            s.as_ref().is_some_and(|it| {
+                                                matches!(it.kind, super::items::ItemKind::Gear(_))
+                                                    && it.rarity != super::cards::Rarity::Legendary
+                                            })
+                                        })
+                                    };
+                                    if pick(&*run).is_none() {
+                                        let ring = super::items::roll_gear_for_level(
+                                            &mut rng,
+                                            5,
+                                            super::items::Slot::Ring,
+                                            0,
+                                            super::cards::Rarity::Rare,
+                                        );
+                                        if let Some(slot) = run.inv.bag.iter_mut().find(|s| s.is_none()) {
+                                            *slot = Some(ring);
+                                        }
+                                        run.version += 1;
+                                    }
+                                    forge.selected = pick(&*run);
+                                    next.set(Phase::Forge);
+                                }
+                                "device" => next.set(Phase::Waypoint),
+                                "townmap" => next.set(Phase::WorldMap),
+                                _ => next.set(Phase::Admin),
+                            }
+                            auto.wait = 0.0;
+                        }
+                        _ => {}
+                    }
                 } else if auto.wait > 1.8
+                    && tour_step.is_none()
                     && auto.seen.iter().any(|s| s == "town")
                     && auto.seen.iter().any(|s| s == "gems")
                     && auto.seen.iter().any(|s| s == "inventory")
@@ -500,6 +727,10 @@ pub(super) fn drive(
             }
             if run.elapsed > 7.5 && !auto.seen.iter().any(|s| s == "road") {
                 auto.capture_once(&mut commands, "road".into());
+            }
+            if auto.tour {
+                let spawner = &mut *tour_res.4;
+                tour_road(&mut auto, &mut commands, &mut run, &enemies, spawner, &mut next, dt);
             }
         }
         Phase::GemVendor => {
@@ -557,6 +788,29 @@ pub(super) fn drive(
                 auto.wait = 0.0;
             }
         }
+        // Local mod (VISION 13.6): the tour's forge, Map Device and zone map.
+        Phase::Forge | Phase::Waypoint => {
+            let name = if *phase.get() == Phase::Forge { "forge" } else { "device" };
+            if auto.wait > 1.5 {
+                auto.capture_once(&mut commands, name.into());
+            }
+            if auto.wait > 2.2 {
+                next.set(Phase::Playing);
+                auto.wait = 0.0;
+            }
+        }
+        Phase::WorldMap => {
+            // The map stitches its tiles on opening: give it a moment.
+            let name = if matches!(run.area, AreaMode::Town) { "townmap" } else { "roadmap" };
+            if auto.wait > 2.5 {
+                auto.capture_once(&mut commands, name.into());
+            }
+            if auto.wait > 3.2 {
+                next.set(Phase::Playing);
+                auto.wait = 0.0;
+                auto.tour_t = 0.0;
+            }
+        }
         _ => auto.wait = 0.0,
     }
 
@@ -594,5 +848,25 @@ pub(super) fn drive(
                 .spawn(Screenshot::primary_window())
                 .observe(save_to_disk(path));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tour_visits_every_screen_once_in_order() {
+        let base = ["menu", "town", "gems", "inventory", "tree", "loot", "road"];
+        let mut seen: Vec<String> = base.iter().map(|s| s.to_string()).collect();
+        let mut order = Vec::new();
+        while let Some(s) = next_tour_step(&seen, &TOUR_TOWN) {
+            order.push(s);
+            seen.push(s.to_string());
+        }
+        assert_eq!(order, TOUR_TOWN);
+        let names: std::collections::HashSet<&str> =
+            base.iter().chain(TOUR_TOWN.iter()).chain(TOUR_ROAD.iter()).copied().collect();
+        assert_eq!(names.len(), base.len() + TOUR_TOWN.len() + TOUR_ROAD.len(), "one picture per name");
     }
 }

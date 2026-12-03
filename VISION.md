@@ -1290,8 +1290,19 @@ paused, levelling or in the dev panel. The box draws over modal screens, so the 
 tips appear inside them. Shown keys go to `survivors-tips.txt` (one per line, shared by every class;
 delete the file to see them all again).
 
-### 13.6 The screenshot tour  **[designed]**
+### 13.6 The screenshot tour  **[built, not run yet]** (`auto.rs`, `tour-mod.ps1`)
 `WOW_SURVIVORS_TOUR=1` makes auto mode open, photograph and close every screen in turn (character,
 tree, zone map, Map Device, forge, shops, Collection, potion belt tooltip) and a staged fight (a
 pack with bars, a low-health moment, a slam). One run, with the owner's OK, then verifies the UI
 of chapters 8-13 from the pictures.
+
+*As built.* After the usual town shots (town, gems, inventory, tree, loot) the tour opens and
+photographs, in order: `help` (H card), `collection` (U card), `merchant`, `stash`, `forge` (a Rare
+on the anvil), `device` (the Map Device), `townmap` (M), `admin` (F1). On the road, after `road`:
+`bars` (three hurt monsters), `danger` (health held at 15% under god mode for a second, then put
+back), `banners` (three banners 0.4 s apart, to show the trail), `roadmap`, `boss` (a boss called
+beside the hero, awake) and `slam` (mid wind-up). A step that cannot be staged in time is logged as
+skipped and the tour moves on; the log ends with "tour done". The first-time tips for the town,
+road, device, forge and low health should appear in those pictures too. `tour-mod.ps1` runs it in
+a throwaway copy of the settings (the owner's saves and tips are never touched) and opens the folder
+of pictures at the end. Not in the tour: the potion belt's tooltip (needs a hover).

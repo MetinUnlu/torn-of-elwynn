@@ -83,6 +83,8 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
   If that happens, write `6 1 0 5` back into `benilla-config/survivors-pick.txt`.
 - Auto mode (`survivors/auto.rs`) hunts the nearest camp, spends tree points randomly, and at ~70 s
   opens the character screen once and saves `character.png`. `shot-NNN.png` every 6 s.
+- **The screenshot tour** (`WOW_SURVIVORS_TOUR=1`, or simply `.\tour-mod.ps1`) adds a picture of
+  every screen and a staged fight; it is the fastest way to check UI work. Ask the owner first.
 - A game window pops up on the owner's screen during a run. Ask before running if they may be in a
   meeting.
 - `BENILLA_HOME=<dir>` points the build at another settings folder. **Always use one for auto-mode
@@ -386,6 +388,10 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
 72. **First-time tips** (`tips.rs`, VISION 13.5): 13 one-line tips (town, road keys, points, potion,
     gem, compare, orb, unique, set, device, forge, map, death), each shown once for 9 s above the
     hotbar, never during the road boss fight; remembered for every class in `survivors-tips.txt`.
+73. **Screenshot tour** (`auto.rs` `TOUR_TOWN`/`TOUR_ROAD`, `tour-mod.ps1`, VISION 13.6):
+    `WOW_SURVIVORS_TOUR=1` with auto mode photographs every screen and a staged fight (bars, low
+    health, banner trail, zone map, boss slam), one picture per step, "tour done" in the log.
+    `.\tour-mod.ps1` runs it in a throwaway settings copy (~4 min window). Built, not run yet.
 
 ## Known issues / not verified
 

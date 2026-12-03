@@ -8,6 +8,7 @@ mod abilities;
 mod admin;
 mod auto;
 mod balance;
+mod beams;
 mod boss_bar;
 mod boss_twists;
 mod collection;
@@ -260,6 +261,8 @@ impl Plugin for SurvivorsPlugin {
             .init_resource::<save::SaveState>()
             .add_systems(Update, save::autosave.after(hud::keys))
             .add_systems(Update, items::loot_labels.after(WorldStage::Input))
+            // Local mod (VISION 13.7): light columns over the best drops.
+            .add_systems(Update, beams::loot_beams.after(WorldStage::Input))
             .add_systems(Update, enemies::foe_labels.after(WorldStage::Input))
             // Local mod (VISION 13.2): monster health bars.
             .add_systems(Update, foebars::foe_bars.after(WorldStage::Input))

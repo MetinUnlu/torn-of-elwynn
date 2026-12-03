@@ -114,7 +114,11 @@ character** from the pause menu shows the new start; old saves keep their skills
 24. **The screenshot tour** (the quickest check of everything above): run `.\tour-mod.ps1` from the
     repo root when you can leave the PC alone for about four minutes. It plays a Mage by itself in a
     throwaway copy of your settings, photographs every screen and a staged fight, and opens the
-    folder of pictures. Send the AI that folder's path and it can check items 9-23 from them.
+    folder of pictures. Send the AI that folder's path and it can check much of this list from them.
+25. **Loot beams**: F1 -> drop a loot pack, or kill a boss. Uniques stand under an orange column,
+    set pieces a green one, Epics a purple one; skill books and Rares with a T1 affix get a short
+    cyan or white one. Walk away: the minimap (top right) keeps a coloured diamond on its rim
+    pointing at them. Too bright, too faint or too thick? Say so; it is one number each.
 
 What to watch for: the forge window is now 1010 px wide (three columns); check it fits your
 screen. The Burrow hides the boss with `Visibility::Hidden`; if the boss model still shows, it

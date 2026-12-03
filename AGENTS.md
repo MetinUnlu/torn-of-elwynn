@@ -392,6 +392,10 @@ sed 's/\x1b\[[0-9;]*m//g' "$S.log" | grep -E 'survivors::auto|panic|Path not fou
     `WOW_SURVIVORS_TOUR=1` with auto mode photographs every screen and a staged fight (bars, low
     health, banner trail, zone map, boss slam), one picture per step, "tour done" in the log.
     `.\tour-mod.ps1` runs it in a throwaway settings copy (~4 min window). Built, not run yet.
+74. **Loot beams** (`beams.rs`, VISION 13.7): light columns over uniques (orange) and set pieces
+    (green, 9 yd), Epics (purple, 6.5 yd), skill books (cyan) and Rares with a T1 affix (white,
+    3.5 yd); they rise as the item lands, breathe, and go when it flies to the hero. The minimap
+    shows the same drops as diamonds, pinned to its rim when out of view. Not seen in a window yet.
 
 ## Known issues / not verified
 

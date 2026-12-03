@@ -1749,6 +1749,18 @@ pub(super) struct GroundItem {
     speed: f32,
 }
 
+impl GroundItem {
+    /// Local mod (VISION 13.7): what lies there, for the loot beams.
+    pub(super) fn item(&self) -> &Item {
+        &self.item
+    }
+
+    /// Already flying to the hero.
+    pub(super) fn pulled(&self) -> bool {
+        self.pulled
+    }
+}
+
 /// Chances per kill: gear and skills; a boss always drops both.
 /// Local mod: tuned down from 0.10/0.05 so skill slots don't fill in the first minute.
 // Local mod (VISION ch. 10): far fewer drops on the denser roads (were 8%, 2.5% and 2%).

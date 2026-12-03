@@ -1053,7 +1053,8 @@ gets quieter without getting better.
 **Rules.**
 - **Beams.** Epic drops get a thin vertical light (a reused spell visual, the area object path the
   boss pools use, radius 0.3 yd); uniques a gold one; a T1 affix a short white flash. Nothing for
-  white/green/Rare.
+  white/green/Rare. *Built as 13.7, with set and skill beams added and a plain mesh instead
+  of a spell visual (a spell's look cannot be checked without a window).*
 - **Sounds.** A distinct clink per class: Rare (soft), Epic (bell), unique (choir), gem (glass).
   The engine's sound kit already plays WoW UI sounds; use existing `Sound\Interface\*` entries.
 - **Drop banner discipline.** Only uniques and boss signature drops get the screen banner. Epic drops
@@ -1306,3 +1307,54 @@ skipped and the tour moves on; the log ends with "tour done". The first-time tip
 road, device, forge and low health should appear in those pictures too. `tour-mod.ps1` runs it in
 a throwaway copy of the settings (the owner's saves and tips are never touched) and opens the folder
 of pictures at the end. Not in the tour: the potion belt's tooltip (needs a hover).
+
+### 13.7 Loot beams: a good drop is seen before it is read  **[shipped, first version]** (`beams.rs`)
+
+**Why.** Chapter 10 cut drops hard, so a good one is rare, and its label (11 px text) is easy to
+miss mid-fight: behind a tree, off to the side of a blob of 14, under a banner. Every ARPG that gets
+loot right (PoE's beams, Diablo's pillars, Last Epoch's) makes the best drops visible from across
+the screen and stays quiet about the rest. The eye should go to a beam the way it goes to a boss.
+
+**Who gets a beam** (gear and skills only; the loot filter never hides any of these):
+
+| drop | colour | height |
+|---|---|---|
+| unique | legendary orange | 9 yd |
+| tier-set piece | set green | 9 yd |
+| Epic | epic purple | 6.5 yd |
+| skill (any skill book) | skill cyan, as its label | 3.5 yd |
+| Rare with a T1 affix | white | 3.5 yd |
+
+White, green and plain Rare gear and support gems get none: their labels are enough, and a road
+full of beams is a road with none.
+
+**Look.**
+- A thin open tube, 0.22 yd across, drawn additively (it adds light, like a spell effect),
+  brightest just above the ground and fading to nothing at its top, so it reads as light rising,
+  not as a pole.
+- It **rises out of the ground** over 0.3 s when the item lands (eased out): a small moment that
+  says "something happened here".
+- It **breathes**: brightness swings between 75% and 100% about every 1.4 s; every beam of a kind
+  breathes together, so a field of them looks calm, not busy.
+- Unlit and casting no shadow: it reads the same in Duskwood's night as at noon in Westfall.
+
+**Rules.**
+- The beam stands while the item lies there and goes the moment the item starts flying to the hero,
+  so it never trails the pickup.
+- At most 24 beams; a 25th drop still has its label.
+- Beams belong to the run: a new run or a map change clears them with the items.
+
+**Minimap.** The same drops show on the top-right minimap as diamonds in the beam's colour, drawn
+over the red enemy dots. A drop beyond the minimap's view (up to three view radii away) sits on the
+rim in its direction, so a unique that fell behind the hero during a blob fight still calls.
+
+**Not now.** Sounds (the engine's sound kit is private to its crate).
+
+*As built.* One shared tube mesh (10 sides, three rings with opacity 0.55, 1.0, 0.0 from foot to
+top) and one unlit, blended material per kind with 75% peak opacity; the breath rebuilds the five
+materials only when it moves a 1/32 step. Tuning knobs at the top of `beams.rs`: `RADIUS`,
+`RISE_SECS`, `MAX_BEAMS`, `BREATH_HZ`, `PEAK_ALPHA`, and `BeamKind::height`. Unit-tested (who gets
+a beam, the rise and breath curves); not yet seen in a window.
+
+**How to check.** The screenshot tour's `loot` picture drops a unique and an Epic beside the hero in
+town: an orange and a purple beam should stand over them.

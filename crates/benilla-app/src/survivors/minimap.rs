@@ -362,6 +362,7 @@ pub(super) fn compose(
     phase: Res<State<super::Phase>>,
     hero: Query<&Transform, With<Hero>>,
     enemies: Query<(&Transform, &Enemy)>,
+    beams: Query<(&Transform, &super::beams::Beam)>,
     mut images: ResMut<Assets<Image>>,
     time: Res<Time<Real>>,
     mut next_at: Local<f32>,
@@ -528,6 +529,31 @@ pub(super) fn compose(
                 Some(icons.sample(x, y))
             });
         }
+    }
+
+    // Local mod (VISION 13.7): beam-worthy drops as diamonds in the beam's colour over the enemy
+    // dots; one beyond the view (up to three view radii) sits on the rim, pointing the way.
+    let size = (DOT_PX * scale * 1.4).max(6.0);
+    let rim = radius * 0.86;
+    for (tf, beam) in &beams {
+        let off = Vec2::new(tf.translation.x - p.x, tf.translation.z - p.z);
+        let len = off.length();
+        if len > radius * 3.0 {
+            continue;
+        }
+        let off = if len > rim { off / len * rim } else { off };
+        let [r, g, b] = beam.kind.rgb();
+        let fill = [r * 255.0, g * 255.0, b * 255.0, 255.0];
+        blit(buf, center + off / yd_per_px, size, |q| {
+            let d = (q.x.abs() + q.y.abs()) / (size * 0.5);
+            if d > 1.0 {
+                None
+            } else if d > 0.7 {
+                Some([12.0, 9.0, 4.0, 235.0])
+            } else {
+                Some(fill)
+            }
+        });
     }
 
     if let Some(image) = images.get_mut(&map.image) {
